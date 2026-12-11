@@ -261,7 +261,7 @@ models:
   overridesPaths:
     - /overrides.yaml
   overrides:
-    analytics.hourly_stats:   # Inline entries replace file entries for the same key
+    analytics.hourly_stats:   # Inline fields replace a file entry's fields for the same key
       enabled: true
 ```
 
@@ -275,7 +275,7 @@ models:
       enabled: false
 ```
 
-Files are read in order when CBT starts, with relative paths resolved from CBT's working directory. A later file's entry replaces an earlier file's entry for the same key, and entries under `models.overrides` in the config replace both. Entries replace whole entries: an inline entry with only `config` drops a file entry's `enabled: false`. Keys are matched as written, so `table` in a file and `database.table` inline are two entries, and the full ID one wins as above. A missing file, invalid YAML, a file without a `models.overrides` section, or an entry with no value stops CBT from starting. CBT logs how many overrides it applies at startup.
+Files are read in order when CBT starts, with relative paths resolved from CBT's working directory. For the same key, a later file's `enabled` and `config` replace an earlier file's, and an entry under `models.overrides` in the config replaces both; a field an entry leaves out keeps the value from below, so an inline entry with only `config` keeps a file's `enabled: false`. `config` is replaced as a whole, not merged field by field. Keys are matched as written, so `table` in a file and `database.table` inline are two entries, and the full ID one wins as above. A missing file, invalid YAML, a file without a `models.overrides` section, an entry with no value, or an entry with a field other than `enabled` and `config` stops CBT from starting. CBT logs how many overrides it applies at startup.
 
 #### Override Features
 

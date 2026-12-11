@@ -14,6 +14,9 @@ var (
 	ErrOverridesFileShape = errors.New("overrides file has no models.overrides section")
 	// ErrOverridesFileEmptyEntry is returned when an overrides file entry has no value.
 	ErrOverridesFileEmptyEntry = errors.New("overrides file entry is empty")
+	// ErrOverridesFileUnknownField is returned when an overrides file entry has
+	// a field other than enabled and config.
+	ErrOverridesFileUnknownField = errors.New("overrides file entry has an unknown field")
 )
 
 // Config represents the complete coordinator configuration
@@ -23,8 +26,9 @@ type Config struct {
 	Overrides      map[string]*Override `yaml:"overrides,omitempty"`
 	// OverridesPaths lists YAML files whose models.overrides entries are added
 	// to Overrides, so a model repository can ship its overrides next to its
-	// models. Later files replace earlier files' entries for the same model, and
-	// entries in Overrides replace them all.
+	// models. For the same key, a later file's enabled and config replace an
+	// earlier file's, and Overrides' replace them all; a field an entry leaves
+	// out keeps the value from below.
 	OverridesPaths []string          `yaml:"overridesPaths,omitempty"`
 	Env            map[string]string `yaml:"env,omitempty"`
 }
@@ -49,6 +53,14 @@ func (c *Config) Validate() error {
 	c.Transformation.SetDefaults()
 
 	return c.loadOverridesPaths()
+}
+
+// overridesFileFields is an overrides file's entries as plain maps, to check
+// their field names, which Override's decoder ignores when unknown.
+type overridesFileFields struct {
+	Models struct {
+		Overrides map[string]map[string]any `yaml:"overrides"`
+	} `yaml:"models"`
 }
 
 // overridesFile is the part of a config file that OverridesPaths reads. The
@@ -81,22 +93,52 @@ func (c *Config) loadOverridesPaths() error {
 			return fmt.Errorf("%w: %s", ErrOverridesFileShape, path)
 		}
 
+		var fields overridesFileFields
+		if err := yaml.Unmarshal(data, &fields); err != nil {
+			return fmt.Errorf("parsing overrides file %s: %w", path, err)
+		}
+
 		for id, override := range *file.Models.Overrides {
 			if override == nil {
 				return fmt.Errorf("%w: %s in %s", ErrOverridesFileEmptyEntry, id, path)
 			}
 
-			merged[id] = override
+			for field := range fields.Models.Overrides[id] {
+				if field != "enabled" && field != "config" {
+					return fmt.Errorf("%w: %s.%s in %s", ErrOverridesFileUnknownField, id, field, path)
+				}
+			}
+
+			merged[id] = mergeOverride(merged[id], override)
 		}
 	}
 
 	for id, override := range c.Overrides {
-		merged[id] = override
+		merged[id] = mergeOverride(merged[id], override)
 	}
 
 	c.Overrides = merged
 
 	return nil
+}
+
+// mergeOverride returns top with the fields it leaves out taken from base, so
+// an entry that only sets config keeps a lower layer's enabled: false.
+func mergeOverride(base, top *Override) *Override {
+	if base == nil || top == nil {
+		return top
+	}
+
+	merged := *top
+	if merged.Enabled == nil {
+		merged.Enabled = base.Enabled
+	}
+
+	if merged.rawConfig == nil {
+		merged.rawConfig = base.rawConfig
+	}
+
+	return &merged
 }
 
 // SetDefaults sets default paths for external models

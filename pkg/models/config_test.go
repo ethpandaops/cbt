@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 func TestConfigValidate_OverridesPaths(t *testing.T) {
@@ -60,6 +61,7 @@ func TestConfigValidate_OverridesPathsRejectsWrongShape(t *testing.T) {
 		"misspelled key":           {content: "models:\n  override:\n    analytics.a:\n      enabled: false\n", err: ErrOverridesFileShape},
 		"empty file":               {content: "", err: ErrOverridesFileShape},
 		"entry without a value":    {content: "models:\n  overrides:\n    analytics.a:\n", err: ErrOverridesFileEmptyEntry},
+		"misspelled field":         {content: "models:\n  overrides:\n    analytics.a:\n      enabld: false\n", err: ErrOverridesFileUnknownField},
 	}
 
 	for name, tt := range tests {
@@ -80,4 +82,39 @@ func TestConfigValidate_OverridesPathsAllowsEmptySection(t *testing.T) {
 	config := Config{OverridesPaths: []string{path}}
 	require.NoError(t, config.Validate())
 	assert.Empty(t, config.Overrides)
+}
+
+func TestConfigValidate_OverridesPathsMergesFields(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "overrides.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(`
+models:
+  overrides:
+    analytics.a:
+      enabled: false
+    analytics.b:
+      config:
+        schedule: "@every 1m"
+`), 0o600))
+
+	var inline map[string]*Override
+	require.NoError(t, yaml.Unmarshal([]byte(`
+analytics.a:
+  config:
+    schedule: "@every 5m"
+analytics.b:
+  enabled: false
+`), &inline))
+
+	config := Config{OverridesPaths: []string{path}, Overrides: inline}
+	require.NoError(t, config.Validate())
+
+	a := config.Overrides["analytics.a"]
+	assert.True(t, a.IsDisabled(), "an inline entry with only config keeps the file's enabled: false")
+	require.NoError(t, a.ResolveConfig(TypeTransformation))
+	assert.Equal(t, "@every 5m", *a.Config.(*TransformationOverride).Schedule)
+
+	b := config.Overrides["analytics.b"]
+	assert.True(t, b.IsDisabled())
+	require.NoError(t, b.ResolveConfig(TypeTransformation))
+	assert.Equal(t, "@every 1m", *b.Config.(*TransformationOverride).Schedule, "an inline entry without config keeps the file's")
 }
