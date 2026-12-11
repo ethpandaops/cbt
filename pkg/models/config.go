@@ -114,6 +114,10 @@ func (c *Config) loadOverridesPaths() error {
 	}
 
 	for id, override := range c.Overrides {
+		if override == nil {
+			continue
+		}
+
 		merged[id] = mergeOverride(merged[id], override)
 	}
 

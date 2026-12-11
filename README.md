@@ -141,7 +141,7 @@ worker:
 #     API_KEY: "your_api_key_here"
 #     ENVIRONMENT: "production"
 #   # Files with a models.overrides section to read overrides from (optional);
-#   # entries under overrides below replace theirs
+#   # entries under overrides below take precedence, field by field
 #   overridesPaths:
 #     - /overrides.yaml
 #   # Model overrides for environment-specific adjustments (optional)

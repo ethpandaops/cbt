@@ -94,6 +94,8 @@ models:
     analytics.b:
       config:
         schedule: "@every 1m"
+    analytics.c:
+      enabled: false
 `), 0o600))
 
 	var inline map[string]*Override
@@ -103,6 +105,7 @@ analytics.a:
     schedule: "@every 5m"
 analytics.b:
   enabled: false
+analytics.c:
 `), &inline))
 
 	config := Config{OverridesPaths: []string{path}, Overrides: inline}
@@ -117,4 +120,6 @@ analytics.b:
 	assert.True(t, b.IsDisabled())
 	require.NoError(t, b.ResolveConfig(TypeTransformation))
 	assert.Equal(t, "@every 1m", *b.Config.(*TransformationOverride).Schedule, "an inline entry without config keeps the file's")
+
+	assert.True(t, config.Overrides["analytics.c"].IsDisabled(), "an inline entry with no value keeps the file's")
 }
