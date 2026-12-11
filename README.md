@@ -142,6 +142,10 @@ worker:
 #     ENVIRONMENT: "production"
 #   # Model overrides for environment-specific adjustments (optional)
 #   # Override transformation model configurations without modifying base definitions
+#   # Files with a models.overrides section to read overrides from (optional);
+#   # entries under overrides below replace theirs
+#   overridesPaths:
+#     - /overrides.yaml
 #   overrides:
 #     # Disable specific models
 #     analytics.expensive_model:
@@ -247,6 +251,31 @@ models:
 ```
 
 **Note**: If both formats exist for the same model, the full ID format takes precedence.
+
+#### Overrides Files
+
+Overrides can also live in separate files, so a model repository can ship its overrides next to its models (for example in its Docker image) instead of every deployment copying them into its config:
+
+```yaml
+models:
+  overridesPaths:
+    - /overrides.yaml
+  overrides:
+    analytics.hourly_stats:   # Inline entries replace file entries for the same key
+      enabled: true
+```
+
+Each file uses the same layout as the config, and only its `models.overrides` section is read:
+
+```yaml
+# /overrides.yaml
+models:
+  overrides:
+    analytics.expensive_model:
+      enabled: false
+```
+
+Files are read in order when CBT starts; a later file's entry replaces an earlier file's entry for the same key, and entries under `models.overrides` in the config replace both. Keys are matched as written, so `table` in a file and `database.table` inline are two entries, and the full ID one wins as above. A missing or invalid file stops CBT from starting.
 
 #### Override Features
 

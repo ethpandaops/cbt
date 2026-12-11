@@ -1,11 +1,23 @@
 package models
 
+import (
+	"fmt"
+	"os"
+
+	"gopkg.in/yaml.v3"
+)
+
 // Config represents the complete coordinator configuration
 type Config struct {
 	External       ExternalConfig       `yaml:"external"`
 	Transformation TransformationConfig `yaml:"transformations"`
 	Overrides      map[string]*Override `yaml:"overrides,omitempty"`
-	Env            map[string]string    `yaml:"env,omitempty"`
+	// OverridesPaths lists YAML files whose models.overrides entries are added
+	// to Overrides, so a model repository can ship its overrides next to its
+	// models. Later files replace earlier files' entries for the same model, and
+	// entries in Overrides replace them all.
+	OverridesPaths []string          `yaml:"overridesPaths,omitempty"`
+	Env            map[string]string `yaml:"env,omitempty"`
 }
 
 // ExternalConfig defines configuration for external models
@@ -21,10 +33,50 @@ type TransformationConfig struct {
 	DefaultDatabase string   `yaml:"defaultDatabase"`
 }
 
-// Validate validates and sets defaults for the configuration
+// Validate validates and sets defaults for the configuration, and loads the
+// overrides in OverridesPaths.
 func (c *Config) Validate() error {
 	c.External.SetDefaults()
 	c.Transformation.SetDefaults()
+
+	return c.loadOverridesPaths()
+}
+
+// overridesFile is the part of a config file that OverridesPaths reads.
+type overridesFile struct {
+	Models struct {
+		Overrides map[string]*Override `yaml:"overrides"`
+	} `yaml:"models"`
+}
+
+func (c *Config) loadOverridesPaths() error {
+	if len(c.OverridesPaths) == 0 {
+		return nil
+	}
+
+	merged := make(map[string]*Override)
+
+	for _, path := range c.OverridesPaths {
+		data, err := os.ReadFile(path) //nolint:gosec // Operator-configured overrides file
+		if err != nil {
+			return fmt.Errorf("reading overrides file %s: %w", path, err)
+		}
+
+		var file overridesFile
+		if err := yaml.Unmarshal(data, &file); err != nil {
+			return fmt.Errorf("parsing overrides file %s: %w", path, err)
+		}
+
+		for id, override := range file.Models.Overrides {
+			merged[id] = override
+		}
+	}
+
+	for id, override := range c.Overrides {
+		merged[id] = override
+	}
+
+	c.Overrides = merged
 
 	return nil
 }
