@@ -50,3 +50,34 @@ func TestConfigValidate_OverridesPathsMissingFile(t *testing.T) {
 
 	require.ErrorContains(t, config.Validate(), "missing.yaml")
 }
+
+func TestConfigValidate_OverridesPathsRejectsWrongShape(t *testing.T) {
+	tests := map[string]struct {
+		content string
+		err     error
+	}{
+		"overrides without models": {content: "overrides:\n  analytics.a:\n    enabled: false\n", err: ErrOverridesFileShape},
+		"misspelled key":           {content: "models:\n  override:\n    analytics.a:\n      enabled: false\n", err: ErrOverridesFileShape},
+		"empty file":               {content: "", err: ErrOverridesFileShape},
+		"entry without a value":    {content: "models:\n  overrides:\n    analytics.a:\n", err: ErrOverridesFileEmptyEntry},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "overrides.yaml")
+			require.NoError(t, os.WriteFile(path, []byte(tt.content), 0o600))
+
+			config := Config{OverridesPaths: []string{path}}
+			require.ErrorIs(t, config.Validate(), tt.err)
+		})
+	}
+}
+
+func TestConfigValidate_OverridesPathsAllowsEmptySection(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "overrides.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("models:\n  overrides: {}\n"), 0o600))
+
+	config := Config{OverridesPaths: []string{path}}
+	require.NoError(t, config.Validate())
+	assert.Empty(t, config.Overrides)
+}

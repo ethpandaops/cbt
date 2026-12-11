@@ -140,12 +140,12 @@ worker:
 #   env:
 #     API_KEY: "your_api_key_here"
 #     ENVIRONMENT: "production"
-#   # Model overrides for environment-specific adjustments (optional)
-#   # Override transformation model configurations without modifying base definitions
 #   # Files with a models.overrides section to read overrides from (optional);
 #   # entries under overrides below replace theirs
 #   overridesPaths:
 #     - /overrides.yaml
+#   # Model overrides for environment-specific adjustments (optional)
+#   # Override transformation model configurations without modifying base definitions
 #   overrides:
 #     # Disable specific models
 #     analytics.expensive_model:
@@ -275,7 +275,7 @@ models:
       enabled: false
 ```
 
-Files are read in order when CBT starts; a later file's entry replaces an earlier file's entry for the same key, and entries under `models.overrides` in the config replace both. Keys are matched as written, so `table` in a file and `database.table` inline are two entries, and the full ID one wins as above. A missing or invalid file stops CBT from starting.
+Files are read in order when CBT starts, with relative paths resolved from CBT's working directory. A later file's entry replaces an earlier file's entry for the same key, and entries under `models.overrides` in the config replace both. Entries replace whole entries: an inline entry with only `config` drops a file entry's `enabled: false`. Keys are matched as written, so `table` in a file and `database.table` inline are two entries, and the full ID one wins as above. A missing file, invalid YAML, a file without a `models.overrides` section, or an entry with no value stops CBT from starting. CBT logs how many overrides it applies at startup.
 
 #### Override Features
 

@@ -176,7 +176,7 @@ func (s *service) substitutePlaceholders(model Transformation) {
 }
 
 func (s *service) applyOverrides() {
-	s.log.WithField("override_count", len(s.config.Overrides)).Debug("Applying overrides")
+	s.log.WithField("override_count", len(s.config.Overrides)).Info("Applying overrides")
 	if len(s.config.Overrides) == 0 {
 		return
 	}

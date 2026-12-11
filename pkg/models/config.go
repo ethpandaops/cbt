@@ -1,10 +1,19 @@
 package models
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
 	"gopkg.in/yaml.v3"
+)
+
+var (
+	// ErrOverridesFileShape is returned when an overrides file has no
+	// models.overrides section.
+	ErrOverridesFileShape = errors.New("overrides file has no models.overrides section")
+	// ErrOverridesFileEmptyEntry is returned when an overrides file entry has no value.
+	ErrOverridesFileEmptyEntry = errors.New("overrides file entry is empty")
 )
 
 // Config represents the complete coordinator configuration
@@ -42,10 +51,11 @@ func (c *Config) Validate() error {
 	return c.loadOverridesPaths()
 }
 
-// overridesFile is the part of a config file that OverridesPaths reads.
+// overridesFile is the part of a config file that OverridesPaths reads. The
+// pointer tells a missing section, such as a misspelled key, from an empty one.
 type overridesFile struct {
 	Models struct {
-		Overrides map[string]*Override `yaml:"overrides"`
+		Overrides *map[string]*Override `yaml:"overrides"`
 	} `yaml:"models"`
 }
 
@@ -67,7 +77,15 @@ func (c *Config) loadOverridesPaths() error {
 			return fmt.Errorf("parsing overrides file %s: %w", path, err)
 		}
 
-		for id, override := range file.Models.Overrides {
+		if file.Models.Overrides == nil {
+			return fmt.Errorf("%w: %s", ErrOverridesFileShape, path)
+		}
+
+		for id, override := range *file.Models.Overrides {
+			if override == nil {
+				return fmt.Errorf("%w: %s in %s", ErrOverridesFileEmptyEntry, id, path)
+			}
+
 			merged[id] = override
 		}
 	}
