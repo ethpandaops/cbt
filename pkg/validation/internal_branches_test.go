@@ -280,7 +280,7 @@ func TestCheckIncrementalDependencyGaps_Branches(t *testing.T) {
 	})
 }
 
-// TestCheckSingleDependencyGaps_Errors covers the admin error branches (fail-open).
+// TestCheckSingleDependencyGaps_Errors covers the admin error branches.
 func TestCheckSingleDependencyGaps_Errors(t *testing.T) {
 	// incrementalDepNode wires a DAG that reports depID as an incremental transformation.
 	setupIncremental := func(ctrl *gomock.Controller, depID string) *modelsmock.MockDAGReader {
@@ -294,19 +294,18 @@ func TestCheckSingleDependencyGaps_Errors(t *testing.T) {
 		return dag
 	}
 
-	t.Run("first position error returns no gaps", func(t *testing.T) {
+	t.Run("first position error is returned", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		dag := setupIncremental(ctrl, "dep.x")
 		adminSvc := adminmock.NewMockService(ctrl)
 		adminSvc.EXPECT().GetFirstPosition(gomock.Any(), "dep.x").Return(uint64(0), errAdminOp)
 
 		v := &dependencyValidator{log: quietLogger(), dag: dag, admin: adminSvc}
-		next, hasGaps := v.checkSingleDependencyGaps(context.Background(), "dep.x", 100, 200)
-		assert.Zero(t, next)
-		assert.False(t, hasGaps)
+		_, _, err := v.checkSingleDependencyGaps(context.Background(), "dep.x", 100, 200)
+		require.ErrorIs(t, err, errAdminOp)
 	})
 
-	t.Run("next position error returns no gaps", func(t *testing.T) {
+	t.Run("next position error is returned", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		dag := setupIncremental(ctrl, "dep.x")
 		adminSvc := adminmock.NewMockService(ctrl)
@@ -314,12 +313,11 @@ func TestCheckSingleDependencyGaps_Errors(t *testing.T) {
 		adminSvc.EXPECT().GetNextUnprocessedPosition(gomock.Any(), "dep.x").Return(uint64(0), errAdminOp)
 
 		v := &dependencyValidator{log: quietLogger(), dag: dag, admin: adminSvc}
-		next, hasGaps := v.checkSingleDependencyGaps(context.Background(), "dep.x", 100, 200)
-		assert.Zero(t, next)
-		assert.False(t, hasGaps)
+		_, _, err := v.checkSingleDependencyGaps(context.Background(), "dep.x", 100, 200)
+		require.ErrorIs(t, err, errAdminOp)
 	})
 
-	t.Run("find gaps error returns no gaps", func(t *testing.T) {
+	t.Run("find gaps error is returned", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		dag := setupIncremental(ctrl, "dep.x")
 		adminSvc := adminmock.NewMockService(ctrl)
@@ -329,9 +327,8 @@ func TestCheckSingleDependencyGaps_Errors(t *testing.T) {
 			Return(nil, errAdminOp)
 
 		v := &dependencyValidator{log: quietLogger(), dag: dag, admin: adminSvc}
-		next, hasGaps := v.checkSingleDependencyGaps(context.Background(), "dep.x", 100, 200)
-		assert.Zero(t, next)
-		assert.False(t, hasGaps)
+		_, _, err := v.checkSingleDependencyGaps(context.Background(), "dep.x", 100, 200)
+		require.ErrorIs(t, err, errAdminOp)
 	})
 
 	t.Run("gaps found within range", func(t *testing.T) {
@@ -344,7 +341,8 @@ func TestCheckSingleDependencyGaps_Errors(t *testing.T) {
 			Return([]admin.GapInfo{{StartPos: 120, EndPos: 180}}, nil)
 
 		v := &dependencyValidator{log: quietLogger(), dag: dag, admin: adminSvc}
-		next, hasGaps := v.checkSingleDependencyGaps(context.Background(), "dep.x", 100, 200)
+		next, hasGaps, err := v.checkSingleDependencyGaps(context.Background(), "dep.x", 100, 200)
+		require.NoError(t, err)
 		assert.Equal(t, uint64(180), next)
 		assert.True(t, hasGaps)
 	})
@@ -378,7 +376,8 @@ func TestCheckORGroupGaps(t *testing.T) {
 			Return([]admin.GapInfo{{StartPos: 110, EndPos: 150}}, nil)
 
 		v := &dependencyValidator{log: quietLogger(), dag: dag, admin: adminSvc}
-		next, hasGaps := v.checkORGroupGaps(context.Background(), []string{"dep.a", "dep.b"}, 100, 200)
+		next, hasGaps, err := v.checkORGroupGaps(context.Background(), []string{"dep.a", "dep.b"}, 100, 200)
+		require.NoError(t, err)
 		assert.True(t, hasGaps)
 		assert.Equal(t, uint64(150), next)
 	})
@@ -409,7 +408,8 @@ func TestCheckORGroupGaps(t *testing.T) {
 			Return([]admin.GapInfo{}, nil)
 
 		v := &dependencyValidator{log: quietLogger(), dag: dag, admin: adminSvc}
-		next, hasGaps := v.checkORGroupGaps(context.Background(), []string{"dep.a", "dep.b"}, 100, 200)
+		next, hasGaps, err := v.checkORGroupGaps(context.Background(), []string{"dep.a", "dep.b"}, 100, 200)
+		require.NoError(t, err)
 		assert.False(t, hasGaps)
 		assert.Zero(t, next)
 	})
@@ -443,9 +443,9 @@ func TestValidateDependencies_GetValidRangeError(t *testing.T) {
 	require.Len(t, result.Errors, 1)
 }
 
-// TestValidateDependencies_GapCheckErrorFailsOpen covers the fail-open branch where the
-// gap check errors but processing is allowed because bounds were satisfied.
-func TestValidateDependencies_GapCheckErrorFailsOpen(t *testing.T) {
+// TestValidateDependencies_GapCheckErrorBlocks verifies that a failed gap check blocks
+// processing even though the bounds were satisfied.
+func TestValidateDependencies_GapCheckErrorBlocks(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	dag := modelsmock.NewMockDAGReader(ctrl)
 	adminSvc := adminmock.NewMockService(ctrl)
@@ -477,8 +477,9 @@ func TestValidateDependencies_GapCheckErrorFailsOpen(t *testing.T) {
 	v := &dependencyValidator{log: quietLogger(), dag: dag, admin: adminSvc, externalManager: extVal}
 	result, err := v.ValidateDependencies(context.Background(), "model.test", 100, 10)
 	require.NoError(t, err)
-	// Fail-open: gap check errored, so CanProcess is true.
-	assert.True(t, result.CanProcess)
+	assert.False(t, result.CanProcess)
+	require.Len(t, result.Errors, 1)
+	require.ErrorIs(t, result.Errors[0], errDAG)
 }
 
 // stubExternalValidator is a minimal ExternalValidator returning fixed bounds.

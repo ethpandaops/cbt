@@ -9,6 +9,7 @@ import (
 	"github.com/ethpandaops/cbt/pkg/models/transformation"
 	"github.com/ethpandaops/cbt/pkg/observability"
 	"github.com/ethpandaops/cbt/pkg/tasks"
+	"github.com/ethpandaops/cbt/pkg/validation"
 	"github.com/hibiken/asynq"
 	"github.com/sirupsen/logrus"
 )
@@ -36,19 +37,8 @@ func (s *service) checkAndEnqueuePositionWithTrigger(ctx context.Context, trans 
 		EnqueuedAt: time.Now(),
 	}
 
-	// Check if already enqueued or recently completed
-	isPending, err := s.queueManager.IsTaskPendingOrRunning(payload)
-	if err != nil {
-		s.log.WithError(err).WithField("task_id", payload.UniqueID()).Error("Failed to check task status")
-
-		observability.RecordError("coordinator", "task_status_check_error")
-
-		return false
-	}
-
-	if isPending {
-		s.log.WithField("task_id", payload.UniqueID()).Debug("Task already pending or running")
-
+	// Check if already enqueued
+	if s.isTaskQueued(payload) {
 		return false
 	}
 
@@ -99,6 +89,50 @@ func (s *service) checkAndEnqueuePositionWithTrigger(ctx context.Context, trans 
 	}).Info("Enqueued transformation task")
 
 	return true
+}
+
+// beginCheck prepares one check of what trans should process next in direction.
+// It reports false when the check should not go ahead.
+//
+// The queue must be asked before the admin table. A task records its range before it
+// leaves the queue, so a read made after the queue is empty includes what earlier tasks
+// recorded. The other way round, a task finishing in between would be queued again. The
+// returned context carries the ranges of trans and its dependencies to the rest of the check.
+func (s *service) beginCheck(ctx context.Context, trans models.Transformation, direction Direction) (context.Context, bool) {
+	payload := tasks.IncrementalPayload{ModelID: trans.GetID(), Direction: string(direction)}
+	if s.isTaskQueued(payload) {
+		return nil, false
+	}
+
+	ctx, err := validation.WithProcessedRanges(ctx, s.admin, trans)
+	if err != nil {
+		s.log.WithError(err).WithField("model_id", trans.GetID()).Error("Failed to read processed ranges, will retry on next check")
+
+		observability.RecordError("coordinator", "processed_ranges_error")
+
+		return nil, false
+	}
+
+	return ctx, true
+}
+
+// isTaskQueued reports whether a task for the same model and direction is pending or
+// running. It also reports true when the queue cannot be read, so nothing is enqueued blindly.
+func (s *service) isTaskQueued(payload tasks.Payload) bool {
+	isPending, err := s.queueManager.IsTaskPendingOrRunning(payload)
+	if err != nil {
+		s.log.WithError(err).WithField("task_id", payload.UniqueID()).Error("Failed to check task status")
+
+		observability.RecordError("coordinator", "task_status_check_error")
+
+		return true
+	}
+
+	if isPending {
+		s.log.WithField("task_id", payload.UniqueID()).Debug("Task already pending or running")
+	}
+
+	return isPending
 }
 
 // pollCompletedTasks periodically checks for completed tasks
@@ -245,8 +279,13 @@ func (s *service) onTaskComplete(ctx context.Context, payload tasks.Payload) {
 			continue
 		}
 
+		checkCtx, ok := s.beginCheck(ctx, model, DirectionForward)
+		if !ok {
+			continue
+		}
+
 		// Calculate next position for dependent
-		lastPos, err := s.admin.GetNextUnprocessedPosition(ctx, depModelID)
+		lastPos, err := s.admin.GetNextUnprocessedPosition(checkCtx, depModelID)
 		if err != nil {
 			continue
 		}
@@ -254,7 +293,7 @@ func (s *service) onTaskComplete(ctx context.Context, payload tasks.Payload) {
 		nextPos := lastPos
 		if nextPos == 0 {
 			// First run - calculate initial position
-			initialPos, err := s.validator.GetStartPosition(ctx, depModelID)
+			initialPos, err := s.validator.GetStartPosition(checkCtx, depModelID)
 			if err != nil {
 				continue
 			}
@@ -271,6 +310,6 @@ func (s *service) onTaskComplete(ctx context.Context, payload tasks.Payload) {
 
 		// Check if this completion unblocks the dependent
 		// Use forward direction for dependent triggers
-		s.checkAndEnqueuePositionWithTrigger(ctx, model, nextPos, interval, string(DirectionForward))
+		s.checkAndEnqueuePositionWithTrigger(checkCtx, model, nextPos, interval, string(DirectionForward))
 	}
 }

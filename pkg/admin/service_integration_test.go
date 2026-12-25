@@ -202,6 +202,19 @@ func TestIntegration_FindGaps(t *testing.T) {
 	assert.Equal(t, uint64(200), gaps[0].EndPos)
 }
 
+func TestIntegration_FindGaps_RangeCoversWindowStart(t *testing.T) {
+	svc, _ := setupIntegrationService(t)
+	ctx := context.Background()
+	modelID := "test_db.covered_start"
+
+	require.NoError(t, svc.RecordCompletion(ctx, modelID, 0, 200))
+	require.NoError(t, svc.RecordCompletion(ctx, modelID, 200, 50))
+
+	gaps, err := svc.FindGaps(ctx, modelID, 50, 250, 50)
+	require.NoError(t, err)
+	assert.Empty(t, gaps, "50-200 is already processed by the range starting at 0")
+}
+
 func TestIntegration_GetCoverage(t *testing.T) {
 	svc, _ := setupIntegrationService(t)
 	ctx := context.Background()

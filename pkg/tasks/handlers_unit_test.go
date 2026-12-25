@@ -106,6 +106,80 @@ func incrementalTransformation(handler transformation.Handler) *testutil.FakeTra
 	}
 }
 
+// TestHandler_ValidatesAgainstOneRead runs a task with the real validator and admin
+// service, holding only the rows of the admin table in memory.
+func TestHandler_ValidatesAgainstOneRead(t *testing.T) {
+	tests := []struct {
+		name        string
+		depB        []testutil.Range
+		readErr     error
+		wantErr     error
+		wantQueries int
+	}{
+		{
+			name:        "dependencies ready",
+			depB:        []testutil.Range{{Position: 0, Interval: 200}},
+			wantQueries: 2, // validation, then bounds metrics
+		},
+		{
+			name:        "dependency has a gap",
+			depB:        []testutil.Range{{Position: 0, Interval: 120}, {Position: 140, Interval: 60}},
+			wantErr:     ErrDependenciesNotSatisfied,
+			wantQueries: 1,
+		},
+		{
+			name:        "read fails",
+			depB:        []testutil.Range{{Position: 0, Interval: 200}},
+			readErr:     errExecute,
+			wantErr:     errExecute,
+			wantQueries: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := &testutil.FakeRangesClient{Ranges: map[string][]testutil.Range{
+				"db.dep_a": {{Position: 0, Interval: 200}},
+				"db.dep_b": tt.depB,
+			}}
+			client.QueryManyErr = tt.readErr
+
+			trans := incrementalTransformation(&testutil.FakeDependentHandler{
+				FakeHandler: testutil.FakeHandler{Dependencies: []string{"db.dep_a", "db.dep_b"}},
+			})
+			dag := &testutil.FakeDAGReader{NodeByID: map[string]models.Node{
+				"db.model": {NodeType: models.NodeTypeTransformation, Model: trans},
+			}}
+
+			for _, dep := range []string{"db.dep_a", "db.dep_b"} {
+				dag.NodeByID[dep] = models.Node{
+					NodeType: models.NodeTypeTransformation,
+					Model:    &testutil.FakeTransformation{ID: dep, Handler: &testutil.FakeHandler{}},
+				}
+			}
+
+			log := newTestLogger()
+			adminSvc := admin.NewService(log, client, "", "", admin.TableConfig{
+				IncrementalDatabase: "admin",
+				IncrementalTable:    "incremental",
+			}, nil)
+			executor := &fakeExecutor{}
+			h := NewHandler(log, client, adminSvc, validation.NewDependencyValidator(log, adminSvc, nil, dag),
+				executor, []models.Transformation{trans})
+
+			data, err := json.Marshal(IncrementalPayload{
+				Type: TypeIncremental, ModelID: "db.model", Position: 100, Interval: 50, Direction: DirectionForward,
+			})
+			require.NoError(t, err)
+
+			err = h.HandleTransformation(context.Background(), asynq.NewTask(TypeModelTransformation, data))
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Equal(t, tt.wantErr == nil, executor.executeCalled)
+			assert.Equal(t, tt.wantQueries, client.Queries)
+		})
+	}
+}
+
 func TestGetWorkerID(t *testing.T) {
 	id := getWorkerID()
 	assert.NotEmpty(t, id)
