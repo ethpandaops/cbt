@@ -161,6 +161,26 @@ func TestCheckReadsAdminTableOnce(t *testing.T) {
 	})
 }
 
+func TestCompletedTaskChecksDependentOnce(t *testing.T) {
+	w := newCheckWorld(t, map[string][]testutil.Range{
+		checkModel: {{Position: 100, Interval: 20}},
+		"db.dep_a": {{Position: 100, Interval: 100}},
+		"db.dep_b": {{Position: 100, Interval: 100}},
+	})
+	w.dag.Dependents = map[string][]string{"db.dep_a": {checkModel}}
+
+	completed := tasks.IncrementalPayload{ModelID: "db.dep_a", Position: 190, Interval: checkInterval}
+	w.svc.onTaskComplete(context.Background(), completed)
+
+	task := w.queued(t, DirectionForward)
+	require.NotNil(t, task)
+	assert.Equal(t, uint64(120), task.Position)
+	assert.Equal(t, 1, w.client.Queries)
+
+	w.svc.onTaskComplete(context.Background(), completed)
+	assert.Equal(t, 1, w.client.Queries, "a model with a queued task needs no lookups")
+}
+
 func TestCheckWithDottedExternalDependency(t *testing.T) {
 	const externalID = "lake.ns.blocks"
 

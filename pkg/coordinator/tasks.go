@@ -279,8 +279,13 @@ func (s *service) onTaskComplete(ctx context.Context, payload tasks.Payload) {
 			continue
 		}
 
+		checkCtx, ok := s.beginCheck(ctx, model, DirectionForward)
+		if !ok {
+			continue
+		}
+
 		// Calculate next position for dependent
-		lastPos, err := s.admin.GetNextUnprocessedPosition(ctx, depModelID)
+		lastPos, err := s.admin.GetNextUnprocessedPosition(checkCtx, depModelID)
 		if err != nil {
 			continue
 		}
@@ -288,7 +293,7 @@ func (s *service) onTaskComplete(ctx context.Context, payload tasks.Payload) {
 		nextPos := lastPos
 		if nextPos == 0 {
 			// First run - calculate initial position
-			initialPos, err := s.validator.GetStartPosition(ctx, depModelID)
+			initialPos, err := s.validator.GetStartPosition(checkCtx, depModelID)
 			if err != nil {
 				continue
 			}
@@ -305,6 +310,6 @@ func (s *service) onTaskComplete(ctx context.Context, payload tasks.Payload) {
 
 		// Check if this completion unblocks the dependent
 		// Use forward direction for dependent triggers
-		s.checkAndEnqueuePositionWithTrigger(ctx, model, nextPos, interval, string(DirectionForward))
+		s.checkAndEnqueuePositionWithTrigger(checkCtx, model, nextPos, interval, string(DirectionForward))
 	}
 }
