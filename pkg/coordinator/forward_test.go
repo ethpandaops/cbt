@@ -56,12 +56,8 @@ func TestProcessForwardRouting(t *testing.T) {
 
 	t.Run("position error returns early", func(t *testing.T) {
 		h := forwardHandler(ctrl, 100, 0, nil, true, true, false, true)
-		validator := validation.NewMockValidator()
-		svc := &service{
-			log:       logrus.NewEntry(logrus.New()),
-			validator: validator,
-			admin:     newAdminNextErrService(),
-		}
+		svc := newCoordHarness(t).svc
+		svc.admin = newAdminNextErrService()
 		assert.NotPanics(t, func() {
 			svc.processForward(&testutil.FakeTransformation{ID: "m", Handler: h})
 		})
@@ -69,12 +65,8 @@ func TestProcessForwardRouting(t *testing.T) {
 
 	t.Run("position beyond limit returns early", func(t *testing.T) {
 		h := forwardHandler(ctrl, 100, 0, &transformation.Limits{Max: 50}, true, true, false, true)
-		validator := validation.NewMockValidator()
-		svc := &service{
-			log:       logrus.NewEntry(logrus.New()),
-			validator: validator,
-			admin:     newAdminPosService(100),
-		}
+		svc := newCoordHarness(t).svc
+		svc.admin = newAdminPosService(100)
 		assert.NotPanics(t, func() {
 			svc.processForward(&testutil.FakeTransformation{ID: "m", Handler: h})
 		})
@@ -127,15 +119,12 @@ func TestProcessForwardRouting(t *testing.T) {
 	t.Run("normal path with partial interval stop returns early", func(t *testing.T) {
 		// allowPartial true with dependency limit below min interval -> shouldReturn.
 		h := forwardHandler(ctrl, 50, 40, nil, true, false, true, true)
-		validator := validation.NewMockValidator()
-		validator.GetValidRangeFunc = func(_ context.Context, _ string, _ validation.RangeSemantics) (uint64, uint64, error) {
+		harness := newCoordHarness(t)
+		harness.validator.GetValidRangeFunc = func(_ context.Context, _ string, _ validation.RangeSemantics) (uint64, uint64, error) {
 			return 0, 110, nil // availableInterval=10 < minInterval(40) -> stop
 		}
-		svc := &service{
-			log:       logrus.NewEntry(logrus.New()),
-			validator: validator,
-			admin:     newAdminPosService(100),
-		}
+		svc := harness.svc
+		svc.admin = newAdminPosService(100)
 		assert.NotPanics(t, func() {
 			svc.processForward(&testutil.FakeTransformation{ID: "m", Handler: h})
 		})

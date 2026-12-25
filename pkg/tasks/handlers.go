@@ -241,7 +241,7 @@ func (h *Handler) validateAndExecute(ctx context.Context, payload Payload, taskC
 		// Validate dependencies for incremental transformations only
 		h.log.WithField("model_id", payload.GetModelID()).Info("Validating dependencies")
 		depStartTime := time.Now()
-		validationResult, err := h.validator.ValidateDependencies(ctx, payload.GetModelID(), taskCtx.Position, taskCtx.Interval)
+		validationResult, err := h.validateDependencies(ctx, taskCtx)
 		depDuration := time.Since(depStartTime).Seconds()
 
 		if err != nil {
@@ -277,6 +277,17 @@ func (h *Handler) validateAndExecute(ctx context.Context, payload Payload, taskC
 	return nil
 }
 
+// validateDependencies validates against one read of the admin table, made now rather
+// than when the task was queued.
+func (h *Handler) validateDependencies(ctx context.Context, taskCtx *ExecutionContext) (validation.Result, error) {
+	ctx, err := validation.WithProcessedRanges(ctx, h.admin, taskCtx.Transformation)
+	if err != nil {
+		return validation.Result{}, err
+	}
+
+	return h.validator.ValidateDependencies(ctx, taskCtx.Transformation.GetID(), taskCtx.Position, taskCtx.Interval)
+}
+
 // recordTaskSuccess records metrics for successful task completion
 func (h *Handler) recordTaskSuccess(ctx context.Context, payload Payload, taskCtx *ExecutionContext) {
 	// Record completion in admin table using the transformation handler
@@ -303,11 +314,7 @@ func (h *Handler) recordTaskSuccess(ctx context.Context, payload Payload, taskCt
 
 	// Record transformation bounds in metrics (only for incremental transformations)
 	if !taskCtx.Transformation.GetConfig().IsScheduledType() {
-		minPos, _ := h.admin.GetFirstPosition(ctx, payload.GetModelID())
-		maxPos, _ := h.admin.GetNextUnprocessedPosition(ctx, payload.GetModelID())
-		if minPos > 0 && maxPos > 0 {
-			observability.RecordModelBounds(payload.GetModelID(), minPos, maxPos)
-		}
+		h.recordModelBounds(ctx, payload.GetModelID())
 	}
 
 	// Record successful completion
@@ -319,6 +326,23 @@ func (h *Handler) recordTaskSuccess(ctx context.Context, payload Payload, taskCt
 		"interval": taskCtx.Interval,
 		"duration": time.Since(taskCtx.StartTime),
 	}).Info("Task completed successfully")
+}
+
+// recordModelBounds records a model's processed bounds in metrics
+func (h *Handler) recordModelBounds(ctx context.Context, modelID string) {
+	ctx, err := admin.WithProcessedRanges(ctx, h.admin, []string{modelID})
+	if err != nil {
+		h.log.WithError(err).WithField("model_id", modelID).Debug("Failed to read processed ranges for bounds metrics")
+
+		return
+	}
+
+	minPos, _ := h.admin.GetFirstPosition(ctx, modelID)
+	maxPos, _ := h.admin.GetNextUnprocessedPosition(ctx, modelID)
+
+	if minPos > 0 && maxPos > 0 {
+		observability.RecordModelBounds(modelID, minPos, maxPos)
+	}
 }
 
 // HandleExternalScan handles external model scan tasks (both incremental and full)

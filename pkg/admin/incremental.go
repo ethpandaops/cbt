@@ -40,81 +40,36 @@ func (a *service) RecordCompletion(ctx context.Context, modelID string, position
 	return nil
 }
 
-// GetFirstPosition returns the first processed position for a model
+// GetFirstPosition returns the first processed position for a model, or 0 if it has none.
 func (a *service) GetFirstPosition(ctx context.Context, modelID string) (uint64, error) {
-	database, table, err := modelid.Parse(modelID)
+	ranges, err := a.processedRanges(ctx, modelID)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("failed to get first position: %w", err)
 	}
 
-	query := fmt.Sprintf(`
-		SELECT coalesce(min(position), 0) as first_pos
-		FROM %s FINAL
-		WHERE database = '%s' AND table = '%s'
-	`, buildTableRef(a.adminDatabase, a.adminTable), database, table)
-
-	var result struct {
-		FirstPos uint64 `ch:"first_pos"`
-	}
-
-	err = a.client.QueryOne(ctx, query, &result)
-	if err != nil {
-		return 0, fmt.Errorf("failed to query first position: %w", err)
-	}
-
-	return result.FirstPos, nil
+	return firstPosition(ranges), nil
 }
 
-// GetNextUnprocessedPosition returns the next position to process for forward fill
-// This is the end of the last processed range: max(position + interval)
+// GetNextUnprocessedPosition returns the next position to process for forward fill.
+// This is the end of the last processed range: max(position + interval).
 func (a *service) GetNextUnprocessedPosition(ctx context.Context, modelID string) (uint64, error) {
-	database, table, err := modelid.Parse(modelID)
+	ranges, err := a.processedRanges(ctx, modelID)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("failed to get next unprocessed position: %w", err)
 	}
 
-	query := fmt.Sprintf(`
-		SELECT coalesce(max(position + interval), 0) as last_end_pos
-		FROM %s FINAL
-		WHERE database = '%s' AND table = '%s'
-	`, buildTableRef(a.adminDatabase, a.adminTable), database, table)
-
-	var result struct {
-		LastEndPos uint64 `ch:"last_end_pos"`
-	}
-
-	err = a.client.QueryOne(ctx, query, &result)
-	if err != nil {
-		return 0, fmt.Errorf("failed to query next unprocessed position: %w", err)
-	}
-
-	return result.LastEndPos, nil
+	return nextUnprocessedPosition(ranges), nil
 }
 
-// GetLastProcessedPosition returns the position of the last processed record (max(position))
-// This is useful for understanding the actual last record processed, not where to continue from
+// GetLastProcessedPosition returns the position of the last processed record (max(position)).
+// This is useful for understanding the actual last record processed, not where to continue from.
 func (a *service) GetLastProcessedPosition(ctx context.Context, modelID string) (uint64, error) {
-	database, table, err := modelid.Parse(modelID)
+	ranges, err := a.processedRanges(ctx, modelID)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("failed to get last processed position: %w", err)
 	}
 
-	query := fmt.Sprintf(`
-		SELECT coalesce(max(position), 0) as last_pos
-		FROM %s FINAL
-		WHERE database = '%s' AND table = '%s'
-	`, buildTableRef(a.adminDatabase, a.adminTable), database, table)
-
-	var result struct {
-		LastPos uint64 `ch:"last_pos"`
-	}
-
-	err = a.client.QueryOne(ctx, query, &result)
-	if err != nil {
-		return 0, fmt.Errorf("failed to query last processed position: %w", err)
-	}
-
-	return result.LastPos, nil
+	return lastProcessedPosition(ranges), nil
 }
 
 // GetCoverage checks if a range is fully covered in the admin table
@@ -151,141 +106,23 @@ func (a *service) GetCoverage(ctx context.Context, modelID string, startPos, end
 	return result.FullyCovered == 1, nil
 }
 
-// FindGaps finds all gaps in the processed data for a model
+// FindGaps finds all gaps in the processed data for a model, newest first.
 func (a *service) FindGaps(ctx context.Context, modelID string, minPos, maxPos, interval uint64) ([]GapInfo, error) {
-	database, table, err := modelid.Parse(modelID)
+	ranges, err := a.processedRanges(ctx, modelID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to find gaps: %w", err)
 	}
 
-	// Log the gap detection parameters
+	gaps := findGaps(ranges, minPos, maxPos)
+
 	a.log.WithFields(logrus.Fields{
-		"model_id": modelID,
-		"min_pos":  minPos,
-		"max_pos":  maxPos,
-		"interval": interval,
-	}).Debug("Finding gaps in processed data - scanning admin table")
-
-	// Use a similar approach to consolidation but find gaps instead
-	// This properly handles overlapping and contiguous ranges
-	// Note: ClickHouse doesn't allow window functions in WHERE clauses,
-	// so we calculate prev_max_end in a CTE first
-	// IMPORTANT: Include intervals that start before minPos but extend into the range
-	// to avoid false positive gaps
-	query := fmt.Sprintf(`
-		WITH ordered_rows AS (
-			SELECT
-				position,
-				interval,
-				position + interval as end_pos,
-				row_number() OVER (ORDER BY position) as rn
-			FROM %s FINAL
-			WHERE database = '%s' AND table = '%s'
-			  AND position + interval > %d
-			  AND position < %d
-			ORDER BY position
-		),
-		with_max AS (
-			SELECT
-				position,
-				interval,
-				end_pos,
-				rn,
-				max(end_pos) OVER (ORDER BY position ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) as max_end_so_far
-			FROM ordered_rows
-		),
-		with_lag AS (
-			SELECT
-				position,
-				end_pos,
-				rn,
-				max_end_so_far,
-				-- Get the max_end_so_far from the previous row
-				if(rn > 1,
-				   any(max_end_so_far) OVER (ORDER BY position ROWS BETWEEN 1 PRECEDING AND 1 PRECEDING),
-				   0) as prev_max_end
-			FROM with_max
-		),
-		gaps AS (
-			SELECT
-				prev_max_end as gap_start,
-				position as gap_end
-			FROM with_lag
-			WHERE rn > 1
-			  AND prev_max_end IS NOT NULL
-			  AND position > prev_max_end
-		)
-		SELECT
-			gap_start,
-			gap_end
-		FROM gaps
-		ORDER BY gap_start DESC
-	`, buildTableRef(a.adminDatabase, a.adminTable), database, table, minPos, maxPos)
-
-	var gapResults []struct {
-		GapStart uint64 `ch:"gap_start"`
-		GapEnd   uint64 `ch:"gap_end"`
-	}
-
-	err = a.client.QueryMany(ctx, query, &gapResults)
-	if err != nil {
-		return nil, fmt.Errorf("failed to query gaps: %w", err)
-	}
-
-	gaps := make([]GapInfo, 0, len(gapResults))
-	for _, result := range gapResults {
-		a.log.WithFields(logrus.Fields{
-			"model_id":  modelID,
-			"gap_start": result.GapStart,
-			"gap_end":   result.GapEnd,
-			"gap_size":  result.GapEnd - result.GapStart,
-		}).Debug("Found gap between consolidated ranges")
-
-		gaps = append(gaps, GapInfo{
-			StartPos: result.GapStart,
-			EndPos:   result.GapEnd,
-		})
-	}
-
-	// Also check for a gap at the beginning
-	firstPosQuery := fmt.Sprintf(`
-		SELECT min(position) as first_pos
-		FROM %s FINAL
-		WHERE database = '%s' AND table = '%s'
-		  AND position >= %d
-	`, buildTableRef(a.adminDatabase, a.adminTable), database, table, minPos)
-
-	var firstPosResult struct {
-		FirstPos *uint64 `ch:"first_pos"`
-	}
-
-	err = a.client.QueryOne(ctx, firstPosQuery, &firstPosResult)
-	if err != nil {
-		return nil, fmt.Errorf("failed to query first position for gaps: %w", err)
-	}
-
-	if firstPosResult.FirstPos != nil && *firstPosResult.FirstPos > minPos {
-		// There's a gap at the beginning - append at end since we're processing DESC
-		a.log.WithFields(logrus.Fields{
-			"model_id":  modelID,
-			"gap_start": minPos,
-			"gap_end":   *firstPosResult.FirstPos,
-			"gap_size":  *firstPosResult.FirstPos - minPos,
-			"first_pos": *firstPosResult.FirstPos,
-			"min_pos":   minPos,
-		}).Debug("Found gap at beginning of range")
-
-		gaps = append(gaps, GapInfo{StartPos: minPos, EndPos: *firstPosResult.FirstPos})
-	}
-
-	// Log summary of gaps found
-	if len(gaps) > 0 {
-		a.log.WithFields(logrus.Fields{
-			"model_id":   modelID,
-			"gap_count":  len(gaps),
-			"total_gaps": gaps,
-		}).Debug("Gap detection complete")
-	}
+		"model_id":  modelID,
+		"min_pos":   minPos,
+		"max_pos":   maxPos,
+		"interval":  interval,
+		"gap_count": len(gaps),
+		"gaps":      gaps,
+	}).Debug("Gap detection complete")
 
 	return gaps, nil
 }
