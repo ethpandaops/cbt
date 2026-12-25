@@ -116,12 +116,12 @@ func (a *service) FindGaps(ctx context.Context, modelID string, minPos, maxPos, 
 	gaps := findGaps(ranges, minPos, maxPos)
 
 	a.log.WithFields(logrus.Fields{
-		"model_id":  modelID,
-		"min_pos":   minPos,
-		"max_pos":   maxPos,
-		"interval":  interval,
-		"gap_count": len(gaps),
-		"gaps":      gaps,
+		"model_id":   modelID,
+		"min_pos":    minPos,
+		"max_pos":    maxPos,
+		"interval":   interval,
+		"gap_count":  len(gaps),
+		"total_gaps": gaps,
 	}).Debug("Gap detection complete")
 
 	return gaps, nil

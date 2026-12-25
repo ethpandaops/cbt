@@ -162,11 +162,8 @@ func (v *dependencyValidator) ValidateDependencies(
 	// This prevents processing positions where dependency data is missing
 	nextValidPos, hasGaps, err := v.checkIncrementalDependencyGaps(ctx, modelID, position, interval)
 	if err != nil {
-		// Fail open: the bounds check above already guarantees the position is within the
-		// valid range. A failed admin read does not get here from the coordinator or the
-		// worker, which read the ranges first and stop when that fails.
-		v.log.WithError(err).WithField("model_id", modelID).Debug("Failed to check dependency gaps")
-		return Result{CanProcess: true}, nil
+		v.log.WithError(err).WithField("model_id", modelID).Warn("Failed to check dependency gaps")
+		return Result{CanProcess: false, Errors: []error{err}}, nil
 	}
 
 	if hasGaps {
