@@ -86,6 +86,8 @@ jobs:
           args: release --clean --config ../.goreleaser.yaml.new
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Without it, a commit with two tags can be released under the other one.
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
           RELEASE_SUFFIX: ${{ env.RELEASE_SUFFIX }}
       - name: Attest images
         id: attest
