@@ -995,6 +995,15 @@ ENGINE = Distributed(
 );
 ```
 
+#### Make completed ranges visible at once
+
+CBT decides what to process next by reading `cbt_incremental` right after a task finishes. If the row that task wrote is not visible yet, CBT processes the same range again. By default, ClickHouse inserts into a `Distributed` table in the background and does not wait for replicas, so set these in the settings profile of the user CBT connects with:
+
+- `distributed_foreground_insert = 1` (called `insert_distributed_sync` in older versions), so the insert waits for the shard.
+- `insert_quorum` set to the number of replicas per shard, so the row is on every replica a later read can reach. With two replicas, `'auto'` means the same.
+
+With this quorum, inserts fail while a replica is down.
+
 ### Using Custom Admin Tables
 
 If you need to use different database or table names:

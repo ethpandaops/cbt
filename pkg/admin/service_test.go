@@ -108,324 +108,6 @@ func TestRecordCompletion(t *testing.T) {
 	}
 }
 
-// Test GetNextUnprocessedPosition
-func TestGetNextUnprocessedPosition(t *testing.T) {
-	tests := []struct {
-		name        string
-		modelID     string
-		queryResult uint64
-		queryError  error
-		expectedPos uint64
-		wantErr     bool
-	}{
-		{
-			name:        "valid model with data",
-			modelID:     "database.table",
-			queryResult: 5000,
-			expectedPos: 5000,
-			wantErr:     false,
-		},
-		{
-			name:        "valid model no data",
-			modelID:     "database.empty",
-			queryResult: 0,
-			expectedPos: 0,
-			wantErr:     false,
-		},
-		{
-			name:        "invalid model ID",
-			modelID:     "invalid",
-			expectedPos: 0,
-			wantErr:     true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			mockClient := &mockClickhouseClient{
-				queryResult: tt.queryResult,
-				queryError:  tt.queryError,
-			}
-			log := logrus.New()
-			log.SetLevel(logrus.WarnLevel)
-			config := TableConfig{
-				IncrementalDatabase: "admin",
-				IncrementalTable:    "tracking",
-				ScheduledDatabase:   "admin",
-				ScheduledTable:      "cbt_scheduled",
-			}
-			svc := NewService(log, mockClient, "", "", config, nil)
-
-			ctx := context.Background()
-			pos, err := svc.GetNextUnprocessedPosition(ctx, tt.modelID)
-
-			if tt.wantErr {
-				require.Error(t, err)
-			} else {
-				require.NoError(t, err)
-				assert.Equal(t, tt.expectedPos, pos)
-			}
-		})
-	}
-}
-
-// Test new position tracking functions
-func TestPositionTrackingFunctions(t *testing.T) {
-	tests := []struct {
-		name        string
-		modelID     string
-		queryResult uint64
-		queryError  error
-		expectedPos uint64
-		wantErr     bool
-	}{
-		{
-			name:        "valid model with data",
-			modelID:     "database.table",
-			queryResult: 10000,
-			expectedPos: 10000,
-			wantErr:     false,
-		},
-		{
-			name:        "valid model no data",
-			modelID:     "database.empty",
-			queryResult: 0,
-			expectedPos: 0,
-			wantErr:     false,
-		},
-		{
-			name:        "invalid model ID",
-			modelID:     "invalid",
-			expectedPos: 0,
-			wantErr:     true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			mockClient := &mockClickhouseClient{
-				queryResult: tt.queryResult,
-				queryError:  tt.queryError,
-			}
-			log := logrus.New()
-			log.SetLevel(logrus.WarnLevel)
-			config := TableConfig{
-				IncrementalDatabase: "admin",
-				IncrementalTable:    "tracking",
-				ScheduledDatabase:   "admin",
-				ScheduledTable:      "cbt_scheduled",
-			}
-			svc := NewService(log, mockClient, "", "", config, nil)
-
-			ctx := context.Background()
-
-			// Test GetNextUnprocessedPosition
-			nextPos, err := svc.GetNextUnprocessedPosition(ctx, tt.modelID)
-			if tt.wantErr {
-				require.Error(t, err)
-			} else {
-				require.NoError(t, err)
-				assert.Equal(t, tt.expectedPos, nextPos)
-			}
-
-			// Test GetLastProcessedPosition (returns max(position) not max(position+interval))
-			lastPos, err := svc.GetLastProcessedPosition(ctx, tt.modelID)
-			if tt.wantErr {
-				require.Error(t, err)
-			} else {
-				require.NoError(t, err)
-				// For this mock, it will return the same value since we're using a simple mock
-				assert.Equal(t, tt.expectedPos, lastPos)
-			}
-		})
-	}
-}
-
-// Test GetFirstPosition
-func TestGetFirstPosition(t *testing.T) {
-	tests := []struct {
-		name        string
-		modelID     string
-		queryResult uint64
-		queryError  error
-		expectedPos uint64
-		wantErr     bool
-	}{
-		{
-			name:        "valid model with data",
-			modelID:     "database.table",
-			queryResult: 100,
-			expectedPos: 100,
-			wantErr:     false,
-		},
-		{
-			name:        "valid model no data",
-			modelID:     "database.empty",
-			queryResult: 0,
-			expectedPos: 0,
-			wantErr:     false,
-		},
-		{
-			name:        "invalid model ID",
-			modelID:     "invalid",
-			expectedPos: 0,
-			wantErr:     true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			mockClient := &mockClickhouseClient{
-				queryResult: tt.queryResult,
-				queryError:  tt.queryError,
-			}
-			log := logrus.New()
-			log.SetLevel(logrus.WarnLevel)
-			config := TableConfig{
-				IncrementalDatabase: "admin",
-				IncrementalTable:    "tracking",
-				ScheduledDatabase:   "admin",
-				ScheduledTable:      "cbt_scheduled",
-			}
-			svc := NewService(log, mockClient, "", "", config, nil)
-
-			ctx := context.Background()
-			pos, err := svc.GetFirstPosition(ctx, tt.modelID)
-
-			if tt.wantErr {
-				require.Error(t, err)
-			} else {
-				require.NoError(t, err)
-				assert.Equal(t, tt.expectedPos, pos)
-			}
-		})
-	}
-}
-
-// Test FindGaps
-func TestFindGaps(t *testing.T) {
-	tests := []struct {
-		name         string
-		modelID      string
-		minPos       uint64
-		maxPos       uint64
-		interval     uint64
-		mockGaps     []GapInfo
-		expectedGaps int
-		wantErr      bool
-	}{
-		{
-			name:     "finds large gaps",
-			modelID:  "database.table",
-			minPos:   0,
-			maxPos:   1000,
-			interval: 384,
-			mockGaps: []GapInfo{
-				{StartPos: 200, EndPos: 300},
-				{StartPos: 500, EndPos: 600},
-			},
-			expectedGaps: 2,
-			wantErr:      false,
-		},
-		{
-			name:     "finds micro-gaps (12s)",
-			modelID:  "database.table",
-			minPos:   0,
-			maxPos:   1000,
-			interval: 384,
-			mockGaps: []GapInfo{
-				{StartPos: 100, EndPos: 112}, // 12s gap
-				{StartPos: 200, EndPos: 224}, // 24s gap
-				{StartPos: 300, EndPos: 336}, // 36s gap
-			},
-			expectedGaps: 3,
-			wantErr:      false,
-		},
-		{
-			name:     "finds all gap sizes",
-			modelID:  "database.table",
-			minPos:   0,
-			maxPos:   2000,
-			interval: 384,
-			mockGaps: []GapInfo{
-				{StartPos: 100, EndPos: 112},   // 12s
-				{StartPos: 200, EndPos: 224},   // 24s
-				{StartPos: 300, EndPos: 360},   // 60s
-				{StartPos: 400, EndPos: 520},   // 120s
-				{StartPos: 1000, EndPos: 1384}, // 384s (full interval)
-			},
-			expectedGaps: 5,
-			wantErr:      false,
-		},
-		{
-			name:         "no gaps found",
-			modelID:      "database.table",
-			minPos:       0,
-			maxPos:       1000,
-			interval:     384,
-			mockGaps:     []GapInfo{},
-			expectedGaps: 0,
-			wantErr:      false,
-		},
-		{
-			name:         "invalid model ID",
-			modelID:      "invalid",
-			minPos:       0,
-			maxPos:       1000,
-			interval:     384,
-			mockGaps:     []GapInfo{},
-			expectedGaps: 0,
-			wantErr:      true,
-		},
-		{
-			name:     "no false positive when scanning range overlapping with existing interval",
-			modelID:  "database.table",
-			minPos:   1760414678,
-			maxPos:   1760414690,
-			interval: 60,
-			mockGaps: []GapInfo{
-				// Existing interval: position=1760414666, interval=24, end=1760414690
-				// This covers the scan range [1760414678, 1760414690]
-				// Should NOT report a false positive gap
-			},
-			expectedGaps: 0,
-			wantErr:      false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			mockClient := &mockClickhouseClient{
-				gaps: tt.mockGaps,
-			}
-			log := logrus.New()
-			log.SetLevel(logrus.WarnLevel)
-			config := TableConfig{
-				IncrementalDatabase: "admin",
-				IncrementalTable:    "tracking",
-				ScheduledDatabase:   "admin",
-				ScheduledTable:      "cbt_scheduled",
-			}
-			svc := NewService(log, mockClient, "", "", config, nil)
-
-			ctx := context.Background()
-			gaps, err := svc.FindGaps(ctx, tt.modelID, tt.minPos, tt.maxPos, tt.interval)
-
-			if tt.wantErr {
-				require.Error(t, err)
-			} else {
-				require.NoError(t, err)
-				assert.Len(t, gaps, tt.expectedGaps)
-				if tt.expectedGaps > 0 {
-					// Verify first gap matches expected
-					assert.Equal(t, tt.mockGaps[0].StartPos, gaps[0].StartPos)
-					assert.Equal(t, tt.mockGaps[0].EndPos, gaps[0].EndPos)
-				}
-			}
-		})
-	}
-}
-
 // Test GetCoverage
 func TestGetCoverage(t *testing.T) {
 	tests := []struct {
@@ -495,9 +177,7 @@ func TestGetCoverage(t *testing.T) {
 
 // Mock ClickHouse client for testing
 type mockClickhouseClient struct {
-	queryResult    uint64
 	queryError     error
-	gaps           []GapInfo
 	coverageResult bool
 	executeError   error
 }
@@ -511,60 +191,15 @@ func (m *mockClickhouseClient) QueryOne(_ context.Context, _ string, result any)
 		return m.queryError
 	}
 
-	// Use reflection to set fields by name, avoiding struct tag mismatches
-	v := reflect.ValueOf(result).Elem()
-	t := v.Type()
-
-	for i := range t.NumField() {
-		field := t.Field(i)
-		fieldValue := v.Field(i)
-
-		switch field.Name {
-		case "LastPos", "LastEndPos", "FirstPos":
-			if fieldValue.Kind() == reflect.Uint64 {
-				fieldValue.SetUint(m.queryResult)
-			}
-		case "FullyCovered":
-			if fieldValue.Kind() == reflect.Uint8 {
-				if m.coverageResult {
-					fieldValue.SetUint(1)
-				} else {
-					fieldValue.SetUint(0)
-				}
-			}
-		}
+	if m.coverageResult {
+		setUint(result, "FullyCovered", 1)
 	}
 
 	return nil
 }
 
-func (m *mockClickhouseClient) QueryMany(_ context.Context, _ string, result any) error {
-	if m.queryError != nil {
-		return m.queryError
-	}
-
-	// Use reflection to handle gap results regardless of struct tags
-	slicePtr := reflect.ValueOf(result)
-	if slicePtr.Kind() != reflect.Pointer || slicePtr.Elem().Kind() != reflect.Slice {
-		return nil
-	}
-
-	slice := slicePtr.Elem()
-	elemType := slice.Type().Elem()
-
-	// Check if this is a gap-like struct (has GapStart and GapEnd fields)
-	if _, hasGapStart := elemType.FieldByName("GapStart"); hasGapStart {
-		if _, hasGapEnd := elemType.FieldByName("GapEnd"); hasGapEnd {
-			for _, gap := range m.gaps {
-				newElem := reflect.New(elemType).Elem()
-				newElem.FieldByName("GapStart").SetUint(gap.StartPos)
-				newElem.FieldByName("GapEnd").SetUint(gap.EndPos)
-				slice.Set(reflect.Append(slice, newElem))
-			}
-		}
-	}
-
-	return nil
+func (m *mockClickhouseClient) QueryMany(_ context.Context, _ string, _ any) error {
+	return m.queryError
 }
 
 func (m *mockClickhouseClient) BulkInsert(_ context.Context, _ string, _ any) error {
@@ -1117,8 +752,6 @@ func TestHyphenatedDatabaseNamesInQueries(t *testing.T) {
 // queryCapturingClient is a mock ClickHouse client that captures queries for inspection
 type queryCapturingClient struct {
 	queries              []string
-	mockResults          []any
-	resultIndex          int
 	consolidationMembers []ProcessedRange
 }
 
@@ -1146,21 +779,6 @@ func (m *queryCapturingClient) QueryOne(_ context.Context, query string, result 
 		rowCountField.SetUint(5)
 	}
 
-	// Handle other query result fields
-	if firstPosField := v.FieldByName("FirstPos"); firstPosField.IsValid() && firstPosField.CanSet() {
-		firstPosField.SetUint(1000)
-	}
-
-	if lastEndPosField := v.FieldByName("LastEndPos"); lastEndPosField.IsValid() && lastEndPosField.CanSet() {
-		lastEndPosField.SetUint(2000)
-	}
-
-	if lastPosField := v.FieldByName("LastPos"); lastPosField.IsValid() && lastPosField.CanSet() {
-		lastPosField.SetUint(1500)
-	}
-
-	m.resultIndex++
-
 	return nil
 }
 
@@ -1179,30 +797,6 @@ func (m *queryCapturingClient) QueryMany(_ context.Context, query string, result
 		}
 
 		return nil
-	}
-
-	if m.resultIndex < len(m.mockResults) {
-		// Return the mock result based on the actual type expected
-		switch v := result.(type) {
-		case *[]struct {
-			GapStart uint64 `json:"gap_start,string"`
-			GapEnd   uint64 `json:"gap_end,string"`
-		}:
-			// For FindGaps query
-			*v = []struct {
-				GapStart uint64 `json:"gap_start,string"`
-				GapEnd   uint64 `json:"gap_end,string"`
-			}{
-				{GapStart: 1000, GapEnd: 1100},
-				{GapStart: 2000, GapEnd: 2200},
-			}
-		case *[]GapInfo:
-			// For other queries that might use GapInfo directly
-			if mockGaps, ok := m.mockResults[m.resultIndex].([]GapInfo); ok {
-				*v = mockGaps
-			}
-		}
-		m.resultIndex++
 	}
 
 	return nil

@@ -214,6 +214,22 @@ func (f *FakeHandler) IsBackfillEnabled() bool { return f.BackfillEnabled }
 // GetBackfillSchedule returns the configured BackfillSchedule.
 func (f *FakeHandler) GetBackfillSchedule() string { return f.BackfillSchedule }
 
+// FakeDependentHandler is a FakeHandler that also reports each entry of Dependencies as a
+// single dependency, so the real dependency validator can run against it.
+type FakeDependentHandler struct {
+	FakeHandler
+}
+
+// GetDependencies returns the configured Dependencies in structured form.
+func (f *FakeDependentHandler) GetDependencies() []transformation.Dependency {
+	deps := make([]transformation.Dependency, 0, len(f.Dependencies))
+	for _, dep := range f.Dependencies {
+		deps = append(deps, transformation.Dependency{SingleDep: dep})
+	}
+
+	return deps
+}
+
 var (
 	_ models.Transformation  = (*FakeTransformation)(nil)
 	_ models.External        = (*FakeExternal)(nil)

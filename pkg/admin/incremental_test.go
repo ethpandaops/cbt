@@ -118,7 +118,7 @@ func TestRecordCompletion_ExecuteError(t *testing.T) {
 	assert.Contains(t, err.Error(), "failed to insert admin record")
 }
 
-// TestPositionQueries_QueryError covers the QueryOne error branches in the
+// TestPositionQueries_QueryError covers the query error branches in the
 // single-position lookups.
 func TestPositionQueries_QueryError(t *testing.T) {
 	tests := []struct {
@@ -157,12 +157,8 @@ func TestPositionQueries_QueryError(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			client := &scriptedClient{
-				queryOneFns: []func(dest any) error{
-					func(_ any) error { return errInjected },
-				},
-			}
-			svc := newScriptedService(client)
+			fail := []func(dest any) error{func(_ any) error { return errInjected }}
+			svc := newScriptedService(&scriptedClient{queryOneFns: fail, queryManyFns: fail})
 
 			err := tt.call(svc)
 			require.Error(t, err)
@@ -183,70 +179,7 @@ func TestFindGaps_QueryError(t *testing.T) {
 	_, err := svc.FindGaps(context.Background(), "db.table", 0, 1000, 100)
 	require.Error(t, err)
 	require.ErrorIs(t, err, errInjected)
-	assert.Contains(t, err.Error(), "failed to query gaps")
-}
-
-// TestFindGaps_FirstPositionQueryError covers the second QueryOne error branch in
-// FindGaps (the begin-of-range gap check).
-func TestFindGaps_FirstPositionQueryError(t *testing.T) {
-	client := &scriptedClient{
-		// First call: QueryMany for gaps (success, no gaps).
-		queryManyFns: []func(dest any) error{nil},
-		// Second call: QueryOne for first position (fails).
-		queryOneFns: []func(dest any) error{
-			func(_ any) error { return errInjected },
-		},
-	}
-	svc := newScriptedService(client)
-
-	_, err := svc.FindGaps(context.Background(), "db.table", 0, 1000, 100)
-	require.Error(t, err)
-	require.ErrorIs(t, err, errInjected)
-	assert.Contains(t, err.Error(), "failed to query first position for gaps")
-}
-
-// TestFindGaps_GapAtBeginning covers the branch that appends a synthetic gap when
-// the first stored position is past minPos.
-func TestFindGaps_GapAtBeginning(t *testing.T) {
-	const firstPos uint64 = 500
-
-	client := &scriptedClient{
-		// QueryMany: window-function gaps query returns one explicit gap.
-		queryManyFns: []func(dest any) error{
-			func(dest any) error {
-				rows, ok := dest.(*[]struct {
-					GapStart uint64 `ch:"gap_start"`
-					GapEnd   uint64 `ch:"gap_end"`
-				})
-				require.True(t, ok)
-				*rows = append(*rows, struct {
-					GapStart uint64 `ch:"gap_start"`
-					GapEnd   uint64 `ch:"gap_end"`
-				}{GapStart: 600, GapEnd: 700})
-				return nil
-			},
-		},
-		// QueryOne: first-position lookup returns a non-nil pointer > minPos.
-		queryOneFns: []func(dest any) error{
-			func(dest any) error {
-				v := reflect.ValueOf(dest).Elem()
-				f := v.FieldByName("FirstPos")
-				require.True(t, f.IsValid())
-				fp := firstPos
-				f.Set(reflect.ValueOf(&fp))
-				return nil
-			},
-		},
-	}
-	svc := newScriptedService(client)
-
-	gaps, err := svc.FindGaps(context.Background(), "db.table", 0, 1000, 100)
-	require.NoError(t, err)
-
-	// Expect the explicit gap plus the synthesized begin-of-range gap [0, 500).
-	require.Len(t, gaps, 2)
-	assert.Equal(t, GapInfo{StartPos: 600, EndPos: 700}, gaps[0])
-	assert.Equal(t, GapInfo{StartPos: 0, EndPos: firstPos}, gaps[1])
+	assert.Contains(t, err.Error(), "failed to find gaps")
 }
 
 // TestGetProcessedRanges covers the success and error paths.

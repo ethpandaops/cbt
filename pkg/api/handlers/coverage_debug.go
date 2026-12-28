@@ -30,7 +30,12 @@ func (s *Server) DebugCoverageAtPosition(c fiber.Ctx, id string, position int) e
 		return fiber.NewError(fiber.StatusBadRequest, "model is not incremental type")
 	}
 
-	ctx := c.Context()
+	ctx, err := admin.WithProcessedRanges(c.Context(), s.adminService, append(dag.GetAllDependencies(id), id))
+	if err != nil {
+		s.log.WithError(err).WithField("model_id", id).Error("Failed to read processed ranges")
+		return fiber.NewError(fiber.StatusInternalServerError, "failed to read processed ranges")
+	}
+
 	pos := uint64(position) // nolint:gosec // position is a non-negative API path parameter
 
 	// Auto-detect interval: check if position is in a gap and use gap size, otherwise use model's max interval

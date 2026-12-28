@@ -18,7 +18,10 @@ func (s *service) processForward(trans models.Transformation) {
 		return
 	}
 
-	ctx := context.Background()
+	ctx, ok := s.beginCheck(context.Background(), trans, DirectionForward)
+	if !ok {
+		return
+	}
 
 	// Get the starting position for processing
 	nextPos, err := s.getProcessingPosition(ctx, trans)

@@ -28,7 +28,11 @@ func (s *service) processBack(trans models.Transformation) {
 		return
 	}
 
-	ctx := context.Background()
+	ctx, ok := s.beginCheck(context.Background(), trans, DirectionBack)
+	if !ok {
+		return
+	}
+
 	s.checkBackfillOpportunities(ctx, trans)
 }
 

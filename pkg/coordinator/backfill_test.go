@@ -76,10 +76,7 @@ func TestProcessBack(t *testing.T) {
 
 		// admin returns 0 next position -> getBackfillBounds returns hasData true,
 		// lastEndPos 0, then handleNoDataCase with forward fill enabled -> stop.
-		svc := &service{
-			log:   logrus.NewEntry(logrus.New()),
-			admin: &adminfake.FakeAdminService{LastPositions: map[string]uint64{}},
-		}
+		svc := newCoordHarness(t).svc
 		svc.processBack(&testutil.FakeTransformation{ID: "m", Handler: handler})
 	})
 }
