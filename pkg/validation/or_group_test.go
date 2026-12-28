@@ -2,7 +2,6 @@ package validation_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/ethpandaops/cbt/internal/testutil"
@@ -34,7 +33,7 @@ type externalBounds map[string][2]uint64
 func (b externalBounds) GetMinMax(_ context.Context, model models.External) (minPos, maxPos uint64, err error) {
 	bounds, ok := b[model.GetID()]
 	if !ok {
-		return 0, 0, errors.New("no bounds")
+		return 0, 0, validation.ErrExternalNotInitialized
 	}
 
 	return bounds[0], bounds[1], nil
