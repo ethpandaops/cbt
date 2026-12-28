@@ -344,6 +344,15 @@ func TestBackfillAroundDependencyGaps(t *testing.T) {
 			want:    &testutil.Range{Position: 110, Interval: 20},
 		},
 		{
+			name: "the short rest of a part stays next to the hole",
+			ranges: map[string][]testutil.Range{
+				checkModel: {{Position: 100, Interval: 10}, {Position: 130, Interval: 30}},
+				"db.dep":   {{Position: 100, Interval: 25}, {Position: 130, Interval: 30}},
+			},
+			handler: intervalHandler{minInterval: 10, maxInterval: 10},
+			want:    &testutil.Range{Position: 110, Interval: 10},
+		},
+		{
 			name:    "a model that must not skip waits for the newest part",
 			ranges:  hole,
 			handler: intervalHandler{minInterval: 10, maxInterval: 100, sequential: true},

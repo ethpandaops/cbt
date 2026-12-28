@@ -170,9 +170,9 @@ func (s *service) findGaps(ctx context.Context, trans models.Transformation, las
 }
 
 // fillableGaps returns the parts of gaps that backfill can start on now, newest first.
-// blocked holds the ranges a dependency has no data for. A part left between them that is
-// shorter than the minimum interval waits for the rest of its gap, because padding it to
-// the minimum would process a neighbouring range twice.
+// blocked holds the ranges a dependency has no data for. What is left of a gap next to one
+// and is shorter than the minimum interval waits for the rest of its gap, because padding
+// it to the minimum would process a neighbouring range twice.
 func (s *service) fillableGaps(trans models.Transformation, gaps, blocked []admin.GapInfo) []admin.GapInfo {
 	var minInterval uint64
 	if provider, ok := trans.GetHandler().(transformation.IntervalHandler); ok {
@@ -180,23 +180,42 @@ func (s *service) fillableGaps(trans models.Transformation, gaps, blocked []admi
 	}
 
 	maxInterval := s.getMaxInterval(trans.GetHandler())
+	starts, ends := make(map[uint64]struct{}, len(gaps)), make(map[uint64]struct{}, len(gaps))
 
-	return slices.DeleteFunc(subtractGaps(gaps, blocked), func(part admin.GapInfo) bool {
+	for _, gap := range gaps {
+		starts[gap.StartPos], ends[gap.EndPos] = struct{}{}, struct{}{}
+	}
+
+	fillable := make([]admin.GapInfo, 0, len(gaps))
+
+	for _, part := range subtractGaps(gaps, blocked) {
 		size := part.EndPos - part.StartPos
-		if size >= minInterval {
-			return false
+		_, startsWithGap := starts[part.StartPos]
+		_, endsWithGap := ends[part.EndPos]
+
+		if size < minInterval && startsWithGap && endsWithGap {
+			paddedStart := part.EndPos - min(part.EndPos, minInterval)
+			if !slices.ContainsFunc(blocked, func(b admin.GapInfo) bool {
+				return b.StartPos < part.EndPos && b.EndPos > paddedStart
+			}) {
+				fillable = append(fillable, part)
+			}
+
+			continue
 		}
 
-		if !slices.Contains(gaps, part) {
-			return true
+		// Backfill runs from the newest end down, so a short rest would end up at the
+		// oldest end, next to processed data. Leave it at the blocked end instead.
+		if rest := size % max(maxInterval, 1); !endsWithGap && rest < minInterval {
+			part.EndPos -= rest
 		}
 
-		padded := admin.GapInfo{StartPos: part.EndPos - min(part.EndPos, determineIntervalForGap(size, minInterval, maxInterval)), EndPos: part.EndPos}
+		if size = part.EndPos - part.StartPos; size > 0 && size >= minInterval {
+			fillable = append(fillable, part)
+		}
+	}
 
-		return slices.ContainsFunc(blocked, func(b admin.GapInfo) bool {
-			return b.StartPos < padded.EndPos && b.EndPos > padded.StartPos
-		})
-	})
+	return fillable
 }
 
 // subtractGaps returns the parts of gaps that are outside every blocked range, newest first.
