@@ -172,7 +172,7 @@ func (s *service) findGaps(ctx context.Context, trans models.Transformation, las
 // fillableGaps returns the parts of gaps that backfill can start on now, newest first.
 // blocked holds the ranges a dependency has no data for. What is left of a gap next to one
 // and is shorter than the minimum interval waits for the rest of its gap, because padding
-// it to the minimum would process a neighbouring range twice.
+// it to the minimum would process a neighboring range twice.
 func (s *service) fillableGaps(trans models.Transformation, gaps, blocked []admin.GapInfo) []admin.GapInfo {
 	var minInterval uint64
 	if provider, ok := trans.GetHandler().(transformation.IntervalHandler); ok {

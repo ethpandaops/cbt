@@ -87,6 +87,10 @@ func (v *testValidator) GetValidRange(ctx context.Context, modelID string, seman
 	return v.validRangeMin, v.validRangeMax, v.validRangeErr
 }
 
+func (v *testValidator) GetDependencyGaps(_ context.Context, _ string) ([]admin.GapInfo, error) {
+	return nil, nil
+}
+
 func (v *testValidator) GetStartPosition(ctx context.Context, modelID string) (uint64, error) {
 	v.startPositionCalled = true
 	return v.startPosition, v.startPositionErr
