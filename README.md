@@ -602,10 +602,10 @@ OR groups provide flexibility for:
 - **A/B testing**: Process data from multiple experimental sources
 
 When CBT processes OR groups:
-1. It checks each dependency in the group for availability
-2. Selects the dependency with the best (widest) data range
-3. Proceeds if at least one dependency is available
-4. Fails only if none of the dependencies in the group are available
+1. Members cover a range between them: one can hold the first half and another the second
+2. A part that no member covers is a gap, and is skipped or waited for like any other dependency gap
+3. Your SQL decides which member to read where several have data
+4. Validation fails if none of the dependencies in the group has data
 
 #### Template Variables
 
