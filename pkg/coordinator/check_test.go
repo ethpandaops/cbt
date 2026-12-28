@@ -250,6 +250,136 @@ func TestBackfillDoesNotRequeueCoveredWindowStart(t *testing.T) {
 	assert.Nil(t, w.queued(t, DirectionBack), "50-200 is already processed by the range starting at 0")
 }
 
+// intervalHandler is a checkHandler with its own interval limits.
+type intervalHandler struct {
+	*checkHandler
+
+	minInterval, maxInterval uint64
+	sequential               bool
+}
+
+func (h *intervalHandler) GetMinInterval() uint64 { return h.minInterval }
+func (h *intervalHandler) GetMaxInterval() uint64 { return h.maxInterval }
+func (h *intervalHandler) AllowGapSkipping() bool { return !h.sequential }
+
+func TestBackfillAroundDependencyGaps(t *testing.T) {
+	manyBlocked := map[string][]testutil.Range{
+		checkModel: {{Position: 100, Interval: 10}},
+		"db.dep":   {{Position: 100, Interval: 30}},
+	}
+	for position := uint64(130); position < 530; position += 20 {
+		processed := testutil.Range{Position: position, Interval: 10}
+		manyBlocked[checkModel] = append(manyBlocked[checkModel], processed)
+		manyBlocked["db.dep"] = append(manyBlocked["db.dep"], processed)
+	}
+
+	manyBlockedByPadding := map[string][]testutil.Range{
+		checkModel: {{Position: 100, Interval: 10}},
+		"db.dep":   {{Position: 100, Interval: 30}},
+	}
+	for position := uint64(130); position < 530; position += 20 {
+		manyBlockedByPadding[checkModel] = append(manyBlockedByPadding[checkModel], testutil.Range{Position: position, Interval: 17})
+		manyBlockedByPadding["db.dep"] = append(manyBlockedByPadding["db.dep"], testutil.Range{Position: position, Interval: 12}, testutil.Range{Position: position + 14, Interval: 6})
+	}
+
+	hole := map[string][]testutil.Range{
+		checkModel: {{Position: 100, Interval: 10}, {Position: 200, Interval: 10}},
+		"db.dep":   {{Position: 100, Interval: 50}, {Position: 165, Interval: 20}, {Position: 200, Interval: 10}},
+	}
+
+	tests := []struct {
+		name    string
+		ranges  map[string][]testutil.Range
+		handler intervalHandler
+		want    *testutil.Range
+	}{
+		{
+			name:    "older gap behind many blocked ones",
+			ranges:  manyBlocked,
+			handler: intervalHandler{minInterval: 10, maxInterval: 10},
+			want:    &testutil.Range{Position: 120, Interval: 10},
+		},
+		{
+			name:    "older gap behind many that are only blocked when padded to the minimum",
+			ranges:  manyBlockedByPadding,
+			handler: intervalHandler{minInterval: 10, maxInterval: 10},
+			want:    &testutil.Range{Position: 120, Interval: 10},
+		},
+		{
+			name:    "older part of the same gap",
+			ranges:  hole,
+			handler: intervalHandler{minInterval: 10, maxInterval: 100},
+			want:    &testutil.Range{Position: 165, Interval: 20},
+		},
+		{
+			name:    "a part shorter than the minimum is left for later",
+			ranges:  hole,
+			handler: intervalHandler{minInterval: 30, maxInterval: 100},
+			want:    &testutil.Range{Position: 110, Interval: 40},
+		},
+		{
+			name: "a part shorter than the minimum is not padded into processed data",
+			ranges: map[string][]testutil.Range{
+				checkModel: {{Position: 180, Interval: 10}, {Position: 201, Interval: 10}},
+				"db.dep":   {{Position: 180, Interval: 13}, {Position: 201, Interval: 10}},
+			},
+			handler: intervalHandler{minInterval: 10, maxInterval: 10},
+		},
+		{
+			name: "a gap that ends before the minimum interval",
+			ranges: map[string][]testutil.Range{
+				checkModel: {{Position: 300, Interval: 1000}},
+				"db.dep":   {{Position: 0, Interval: 2000}},
+			},
+			handler: intervalHandler{minInterval: 500, maxInterval: 1000},
+		},
+		{
+			name: "holes of two dependencies that overlap",
+			ranges: map[string][]testutil.Range{
+				checkModel: {{Position: 100, Interval: 10}, {Position: 200, Interval: 10}},
+				"db.dep_a": {{Position: 100, Interval: 30}, {Position: 180, Interval: 30}},
+				"db.dep_b": {{Position: 100, Interval: 50}, {Position: 190, Interval: 20}},
+			},
+			handler: intervalHandler{minInterval: 20, maxInterval: 20},
+			want:    &testutil.Range{Position: 110, Interval: 20},
+		},
+		{
+			name: "the short rest of a part stays next to the hole",
+			ranges: map[string][]testutil.Range{
+				checkModel: {{Position: 100, Interval: 10}, {Position: 130, Interval: 30}},
+				"db.dep":   {{Position: 100, Interval: 25}, {Position: 130, Interval: 30}},
+			},
+			handler: intervalHandler{minInterval: 10, maxInterval: 10},
+			want:    &testutil.Range{Position: 110, Interval: 10},
+		},
+		{
+			name:    "a model that must not skip waits for the newest part",
+			ranges:  hole,
+			handler: intervalHandler{minInterval: 10, maxInterval: 100, sequential: true},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newCheckWorld(t, tt.ranges)
+			tt.handler.checkHandler = newCheckHandler(w.deps)
+			w.trans.Handler = &tt.handler
+
+			w.svc.Process(w.trans, DirectionBack)
+
+			task := w.queued(t, DirectionBack)
+			if tt.want == nil {
+				assert.Nil(t, task)
+
+				return
+			}
+
+			require.NotNil(t, task)
+			assert.Equal(t, *tt.want, testutil.Range{Position: task.Position, Interval: task.Interval})
+		})
+	}
+}
+
 // checkSimulation changes the admin table and the queue while checks run, the way workers
 // and other models do, and fails the test as soon as a check queues a range it should not.
 type checkSimulation struct {

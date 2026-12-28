@@ -42,6 +42,10 @@ type Validator interface {
 	// Use Union for forward fill, Intersection for backfill.
 	GetValidRange(ctx context.Context, modelID string, semantics RangeSemantics) (minPos, maxPos uint64, err error)
 
+	// GetDependencyGaps returns the parts where the model cannot run because a dependency
+	// has no data. Parts beyond the range from GetValidRange may be missing.
+	GetDependencyGaps(ctx context.Context, modelID string) ([]admin.GapInfo, error)
+
 	// GetStartPosition calculates the starting position for a NEW model.
 	// Considers fill direction (head-first vs tail-first) from handler config.
 	GetStartPosition(ctx context.Context, modelID string) (uint64, error)
@@ -133,7 +137,7 @@ func (v *dependencyValidator) ValidateDependencies(
 	}
 
 	requestedEnd := position + interval
-	canProcess := position >= minValid && requestedEnd <= maxValid
+	canProcess := position >= minValid && position <= requestedEnd && requestedEnd <= maxValid
 
 	if !canProcess {
 		// If position is below minValid (e.g., due to limits.min config),
@@ -160,13 +164,13 @@ func (v *dependencyValidator) ValidateDependencies(
 	// Gap-aware processing for incremental transformations
 	// Check if any incremental transformation dependencies have gaps (missing data ranges)
 	// This prevents processing positions where dependency data is missing
-	nextValidPos, hasGaps, err := v.checkIncrementalDependencyGaps(ctx, modelID, position, interval)
+	gaps, err := v.GetDependencyGaps(ctx, modelID)
 	if err != nil {
 		v.log.WithError(err).WithField("model_id", modelID).Warn("Failed to check dependency gaps")
 		return Result{CanProcess: false, Errors: []error{err}}, nil
 	}
 
-	if hasGaps {
+	if nextValidPos, hasGaps := v.processGapsForRange(gaps, position, requestedEnd); hasGaps {
 		// Gap detected: Cannot process this position, but we know where to skip to
 		// NextValidPos tells the coordinator to jump ahead to where data IS available
 		return Result{

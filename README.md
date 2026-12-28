@@ -483,6 +483,7 @@ The `fill` configuration controls how incremental transformations are initially 
     - If position 100 has missing dependency data but 110 is available, jump to 110
     - More efficient - doesn't wait for missing historical data
     - Gaps are logged and can be backfilled later
+    - Backfill works around them too, in parts of at least `interval.min`, and fills the older data behind them
 
   - `false`: Enforce strict sequential processing
     - Must process every position in order without gaps

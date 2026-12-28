@@ -13,6 +13,7 @@ import (
 	context "context"
 	reflect "reflect"
 
+	admin "github.com/ethpandaops/cbt/pkg/admin"
 	models "github.com/ethpandaops/cbt/pkg/models"
 	validation "github.com/ethpandaops/cbt/pkg/validation"
 	gomock "go.uber.org/mock/gomock"
@@ -40,6 +41,21 @@ func NewMockValidator(ctrl *gomock.Controller) *MockValidator {
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockValidator) EXPECT() *MockValidatorMockRecorder {
 	return m.recorder
+}
+
+// GetDependencyGaps mocks base method.
+func (m *MockValidator) GetDependencyGaps(ctx context.Context, modelID string) ([]admin.GapInfo, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetDependencyGaps", ctx, modelID)
+	ret0, _ := ret[0].([]admin.GapInfo)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetDependencyGaps indicates an expected call of GetDependencyGaps.
+func (mr *MockValidatorMockRecorder) GetDependencyGaps(ctx, modelID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetDependencyGaps", reflect.TypeOf((*MockValidator)(nil).GetDependencyGaps), ctx, modelID)
 }
 
 // GetStartPosition mocks base method.

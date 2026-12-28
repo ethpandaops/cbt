@@ -12,80 +12,39 @@ import (
 	"github.com/ethpandaops/cbt/pkg/models/transformation"
 )
 
-// checkIncrementalDependencyGaps checks for gaps in incremental transformation dependencies.
-// Returns the furthest gap end position and whether any gaps were found.
-// For OR groups, a gap only blocks where ALL members have one.
-func (v *dependencyValidator) checkIncrementalDependencyGaps(
-	ctx context.Context,
-	modelID string,
-	position, interval uint64,
-) (nextValidPos uint64, hasGaps bool, err error) {
-	node, err := v.dag.GetNode(modelID)
+// GetDependencyGaps returns the parts where a dependency of modelID lacks data that its
+// other positions have: a gap in an incremental transformation, or a part that no member
+// of an OR group covers. Parts beyond the dependency bounds may be missing.
+func (v *dependencyValidator) GetDependencyGaps(ctx context.Context, modelID string) ([]admin.GapInfo, error) {
+	model, err := v.getTransformationModel(modelID)
 	if err != nil {
-		return 0, false, err
+		return nil, err
 	}
 
-	model, ok := node.Model.(models.Transformation)
+	provider, ok := model.GetHandler().(transformation.DependencyHandler)
 	if !ok {
-		return 0, false, nil
+		return nil, nil
 	}
 
-	handler := model.GetHandler()
-	if handler == nil {
-		return 0, false, nil
-	}
+	var gaps []admin.GapInfo
 
-	endPos := position + interval
+	for _, dep := range provider.GetDependencies() {
+		var depGaps []admin.GapInfo
 
-	// Get structured dependencies (with OR group support)
-	depProvider, ok := handler.(transformation.DependencyHandler)
-	if !ok {
-		return 0, false, nil
-	}
-
-	return v.checkDependencyGaps(ctx, depProvider.GetDependencies(), position, endPos)
-}
-
-// checkDependencyGaps checks structured dependencies for gaps
-func (v *dependencyValidator) checkDependencyGaps(
-	ctx context.Context,
-	deps []transformation.Dependency,
-	position, endPos uint64,
-) (nextValidPos uint64, hasGaps bool, err error) {
-	var maxGapEnd uint64
-	for _, dep := range deps {
-		var nextValid uint64
-		var depHasGaps bool
 		if dep.IsGroup {
-			nextValid, depHasGaps, err = v.checkORGroupGaps(ctx, dep.GroupDeps, position, endPos)
+			depGaps, err = v.orGroupGaps(ctx, dep.GroupDeps)
 		} else {
-			nextValid, depHasGaps, err = v.checkSingleDependencyGaps(ctx, dep.SingleDep, position, endPos)
+			depGaps, err = v.singleDependencyGaps(ctx, dep.SingleDep)
 		}
+
 		if err != nil {
-			return 0, false, err
+			return nil, err
 		}
-		if depHasGaps && nextValid > maxGapEnd {
-			maxGapEnd = nextValid
-			hasGaps = true
-		}
-	}
-	return maxGapEnd, hasGaps, nil
-}
 
-// checkORGroupGaps checks if part of the range is covered by no member of an OR group.
-func (v *dependencyValidator) checkORGroupGaps(
-	ctx context.Context,
-	groupDeps []string,
-	position, endPos uint64,
-) (nextValidPos uint64, hasGaps bool, err error) {
-	gaps, err := v.orGroupGaps(ctx, groupDeps)
-	if err != nil {
-		return 0, false, err
+		gaps = append(gaps, depGaps...)
 	}
 
-	nextValidPos, hasGaps = v.processGapsForRange(gaps, position, endPos)
-
-	return nextValidPos, hasGaps, nil
+	return gaps, nil
 }
 
 // orGroupGaps returns the parts that every member of an OR group lacks, up to the last
@@ -167,34 +126,28 @@ func intersectGaps(a, b []admin.GapInfo) []admin.GapInfo {
 	return both
 }
 
-// checkSingleDependencyGaps checks a single dependency for gaps
-func (v *dependencyValidator) checkSingleDependencyGaps(
-	ctx context.Context,
-	depID string,
-	position, endPos uint64,
-) (nextValidPos uint64, hasGaps bool, err error) {
+// singleDependencyGaps returns the gaps between the first and last positions of a dependency.
+func (v *dependencyValidator) singleDependencyGaps(ctx context.Context, depID string) ([]admin.GapInfo, error) {
 	if !v.isIncrementalTransformation(depID) {
-		return 0, false, nil
+		return nil, nil
 	}
 
 	firstPos, err := v.admin.GetFirstPosition(ctx, depID)
 	if err != nil {
-		return 0, false, fmt.Errorf("gap check: failed to get first position for %s: %w", depID, err)
+		return nil, fmt.Errorf("gap check: failed to get first position for %s: %w", depID, err)
 	}
 
 	lastEndPos, err := v.admin.GetNextUnprocessedPosition(ctx, depID)
 	if err != nil {
-		return 0, false, fmt.Errorf("gap check: failed to get last position for %s: %w", depID, err)
+		return nil, fmt.Errorf("gap check: failed to get last position for %s: %w", depID, err)
 	}
 
 	gaps, err := v.admin.FindGaps(ctx, depID, firstPos, lastEndPos, maxGapQueryLimit)
 	if err != nil {
-		return 0, false, fmt.Errorf("gap check: failed to find gaps for %s: %w", depID, err)
+		return nil, fmt.Errorf("gap check: failed to find gaps for %s: %w", depID, err)
 	}
 
-	nextValidPos, hasGaps = v.processGapsForRange(gaps, position, endPos)
-
-	return nextValidPos, hasGaps, nil
+	return gaps, nil
 }
 
 // isIncrementalTransformation checks if a dependency is an incremental transformation.

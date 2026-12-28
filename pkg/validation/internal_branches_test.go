@@ -5,7 +5,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/ethpandaops/cbt/pkg/admin"
 	adminmock "github.com/ethpandaops/cbt/pkg/admin/mock"
 	"github.com/ethpandaops/cbt/pkg/models"
 	modelsmock "github.com/ethpandaops/cbt/pkg/models/mock"
@@ -215,73 +214,8 @@ func TestIsIncrementalTransformation_Branches(t *testing.T) {
 	})
 }
 
-// TestCheckIncrementalDependencyGaps_Branches covers the early-return branches.
-func TestCheckIncrementalDependencyGaps_Branches(t *testing.T) {
-	t.Run("get node error", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		dag := modelsmock.NewMockDAGReader(ctrl)
-		dag.EXPECT().GetNode("model.test").Return(models.Node{}, errDAG)
-
-		v := &dependencyValidator{log: quietLogger(), dag: dag}
-		next, hasGaps, err := v.checkIncrementalDependencyGaps(context.Background(), "model.test", 100, 10)
-		require.ErrorIs(t, err, errDAG)
-		assert.Zero(t, next)
-		assert.False(t, hasGaps)
-	})
-
-	t.Run("model is not a transformation", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		dag := modelsmock.NewMockDAGReader(ctrl)
-		ext := modelsmock.NewMockExternal(ctrl)
-		dag.EXPECT().GetNode("model.test").Return(models.Node{
-			NodeType: models.NodeTypeExternal,
-			Model:    ext,
-		}, nil)
-
-		v := &dependencyValidator{log: quietLogger(), dag: dag}
-		next, hasGaps, err := v.checkIncrementalDependencyGaps(context.Background(), "model.test", 100, 10)
-		require.NoError(t, err)
-		assert.Zero(t, next)
-		assert.False(t, hasGaps)
-	})
-
-	t.Run("handler is nil", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		dag := modelsmock.NewMockDAGReader(ctrl)
-		mockTrans := modelsmock.NewMockTransformation(ctrl)
-		mockTrans.EXPECT().GetHandler().Return(nil)
-		dag.EXPECT().GetNode("model.test").Return(models.Node{
-			NodeType: models.NodeTypeTransformation,
-			Model:    mockTrans,
-		}, nil)
-
-		v := &dependencyValidator{log: quietLogger(), dag: dag}
-		next, hasGaps, err := v.checkIncrementalDependencyGaps(context.Background(), "model.test", 100, 10)
-		require.NoError(t, err)
-		assert.Zero(t, next)
-		assert.False(t, hasGaps)
-	})
-
-	t.Run("handler is not a DependencyHandler", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		dag := modelsmock.NewMockDAGReader(ctrl)
-		mockTrans := modelsmock.NewMockTransformation(ctrl)
-		mockTrans.EXPECT().GetHandler().Return(&bareHandler{track: true})
-		dag.EXPECT().GetNode("model.test").Return(models.Node{
-			NodeType: models.NodeTypeTransformation,
-			Model:    mockTrans,
-		}, nil)
-
-		v := &dependencyValidator{log: quietLogger(), dag: dag}
-		next, hasGaps, err := v.checkIncrementalDependencyGaps(context.Background(), "model.test", 100, 10)
-		require.NoError(t, err)
-		assert.Zero(t, next)
-		assert.False(t, hasGaps)
-	})
-}
-
-// TestCheckSingleDependencyGaps_Errors covers the admin error branches.
-func TestCheckSingleDependencyGaps_Errors(t *testing.T) {
+// TestSingleDependencyGaps_Errors covers the admin error branches.
+func TestSingleDependencyGaps_Errors(t *testing.T) {
 	// incrementalDepNode wires a DAG that reports depID as an incremental transformation.
 	setupIncremental := func(ctrl *gomock.Controller, depID string) *modelsmock.MockDAGReader {
 		dag := modelsmock.NewMockDAGReader(ctrl)
@@ -301,7 +235,7 @@ func TestCheckSingleDependencyGaps_Errors(t *testing.T) {
 		adminSvc.EXPECT().GetFirstPosition(gomock.Any(), "dep.x").Return(uint64(0), errAdminOp)
 
 		v := &dependencyValidator{log: quietLogger(), dag: dag, admin: adminSvc}
-		_, _, err := v.checkSingleDependencyGaps(context.Background(), "dep.x", 100, 200)
+		_, err := v.singleDependencyGaps(context.Background(), "dep.x")
 		require.ErrorIs(t, err, errAdminOp)
 	})
 
@@ -313,7 +247,7 @@ func TestCheckSingleDependencyGaps_Errors(t *testing.T) {
 		adminSvc.EXPECT().GetNextUnprocessedPosition(gomock.Any(), "dep.x").Return(uint64(0), errAdminOp)
 
 		v := &dependencyValidator{log: quietLogger(), dag: dag, admin: adminSvc}
-		_, _, err := v.checkSingleDependencyGaps(context.Background(), "dep.x", 100, 200)
+		_, err := v.singleDependencyGaps(context.Background(), "dep.x")
 		require.ErrorIs(t, err, errAdminOp)
 	})
 
@@ -327,91 +261,8 @@ func TestCheckSingleDependencyGaps_Errors(t *testing.T) {
 			Return(nil, errAdminOp)
 
 		v := &dependencyValidator{log: quietLogger(), dag: dag, admin: adminSvc}
-		_, _, err := v.checkSingleDependencyGaps(context.Background(), "dep.x", 100, 200)
+		_, err := v.singleDependencyGaps(context.Background(), "dep.x")
 		require.ErrorIs(t, err, errAdminOp)
-	})
-
-	t.Run("gaps found within range", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		dag := setupIncremental(ctrl, "dep.x")
-		adminSvc := adminmock.NewMockService(ctrl)
-		adminSvc.EXPECT().GetFirstPosition(gomock.Any(), "dep.x").Return(uint64(50), nil)
-		adminSvc.EXPECT().GetNextUnprocessedPosition(gomock.Any(), "dep.x").Return(uint64(500), nil)
-		adminSvc.EXPECT().FindGaps(gomock.Any(), "dep.x", uint64(50), uint64(500), uint64(maxGapQueryLimit)).
-			Return([]admin.GapInfo{{StartPos: 120, EndPos: 180}}, nil)
-
-		v := &dependencyValidator{log: quietLogger(), dag: dag, admin: adminSvc}
-		next, hasGaps, err := v.checkSingleDependencyGaps(context.Background(), "dep.x", 100, 200)
-		require.NoError(t, err)
-		assert.Equal(t, uint64(180), next)
-		assert.True(t, hasGaps)
-	})
-}
-
-// TestCheckORGroupGaps covers the all-members-have-gaps path and the minNextValid update.
-func TestCheckORGroupGaps(t *testing.T) {
-	t.Run("all members have gaps - returns min next valid", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		dag := modelsmock.NewMockDAGReader(ctrl)
-		adminSvc := adminmock.NewMockService(ctrl)
-
-		for _, depID := range []string{"dep.a", "dep.b"} {
-			depTrans := modelsmock.NewMockTransformation(ctrl)
-			depTrans.EXPECT().GetHandler().Return(&bareHandler{track: true}).AnyTimes()
-			dag.EXPECT().GetNode(depID).Return(models.Node{
-				NodeType: models.NodeTypeTransformation,
-				Model:    depTrans,
-			}, nil).AnyTimes()
-		}
-
-		// dep.a gap ends at 180, dep.b gap ends at 150 -> min next valid = 150.
-		adminSvc.EXPECT().GetFirstPosition(gomock.Any(), "dep.a").Return(uint64(50), nil)
-		adminSvc.EXPECT().GetNextUnprocessedPosition(gomock.Any(), "dep.a").Return(uint64(500), nil)
-		adminSvc.EXPECT().FindGaps(gomock.Any(), "dep.a", uint64(50), uint64(500), uint64(maxGapQueryLimit)).
-			Return([]admin.GapInfo{{StartPos: 120, EndPos: 180}}, nil)
-
-		adminSvc.EXPECT().GetFirstPosition(gomock.Any(), "dep.b").Return(uint64(50), nil)
-		adminSvc.EXPECT().GetNextUnprocessedPosition(gomock.Any(), "dep.b").Return(uint64(500), nil)
-		adminSvc.EXPECT().FindGaps(gomock.Any(), "dep.b", uint64(50), uint64(500), uint64(maxGapQueryLimit)).
-			Return([]admin.GapInfo{{StartPos: 110, EndPos: 150}}, nil)
-
-		v := &dependencyValidator{log: quietLogger(), dag: dag, admin: adminSvc}
-		next, hasGaps, err := v.checkORGroupGaps(context.Background(), []string{"dep.a", "dep.b"}, 100, 200)
-		require.NoError(t, err)
-		assert.True(t, hasGaps)
-		assert.Equal(t, uint64(150), next)
-	})
-
-	t.Run("one member has no gaps - group not blocked", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		dag := modelsmock.NewMockDAGReader(ctrl)
-		adminSvc := adminmock.NewMockService(ctrl)
-
-		for _, depID := range []string{"dep.a", "dep.b"} {
-			depTrans := modelsmock.NewMockTransformation(ctrl)
-			depTrans.EXPECT().GetHandler().Return(&bareHandler{track: true}).AnyTimes()
-			dag.EXPECT().GetNode(depID).Return(models.Node{
-				NodeType: models.NodeTypeTransformation,
-				Model:    depTrans,
-			}, nil).AnyTimes()
-		}
-
-		// dep.a has a gap, but dep.b has none -> group not blocked.
-		adminSvc.EXPECT().GetFirstPosition(gomock.Any(), "dep.a").Return(uint64(50), nil)
-		adminSvc.EXPECT().GetNextUnprocessedPosition(gomock.Any(), "dep.a").Return(uint64(500), nil)
-		adminSvc.EXPECT().FindGaps(gomock.Any(), "dep.a", uint64(50), uint64(500), uint64(maxGapQueryLimit)).
-			Return([]admin.GapInfo{{StartPos: 120, EndPos: 180}}, nil)
-
-		adminSvc.EXPECT().GetFirstPosition(gomock.Any(), "dep.b").Return(uint64(50), nil)
-		adminSvc.EXPECT().GetNextUnprocessedPosition(gomock.Any(), "dep.b").Return(uint64(500), nil)
-		adminSvc.EXPECT().FindGaps(gomock.Any(), "dep.b", uint64(50), uint64(500), uint64(maxGapQueryLimit)).
-			Return([]admin.GapInfo{}, nil)
-
-		v := &dependencyValidator{log: quietLogger(), dag: dag, admin: adminSvc}
-		next, hasGaps, err := v.checkORGroupGaps(context.Background(), []string{"dep.a", "dep.b"}, 100, 200)
-		require.NoError(t, err)
-		assert.False(t, hasGaps)
-		assert.Zero(t, next)
 	})
 }
 

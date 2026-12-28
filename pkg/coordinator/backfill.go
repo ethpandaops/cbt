@@ -1,7 +1,9 @@
 package coordinator
 
 import (
+	"cmp"
 	"context"
+	"slices"
 
 	"github.com/ethpandaops/cbt/pkg/admin"
 	"github.com/ethpandaops/cbt/pkg/models"
@@ -153,7 +155,102 @@ func (s *service) findGaps(ctx context.Context, trans models.Transformation, las
 
 	// Log gap summary
 	s.logGapSummary(trans, gaps, scanRange)
-	return gaps
+
+	if !s.shouldAllowGapSkipping(trans.GetHandler()) {
+		return gaps
+	}
+
+	dependencyGaps, err := s.validator.GetDependencyGaps(ctx, trans.GetID())
+	if err != nil {
+		s.log.WithError(err).WithField("model_id", trans.GetID()).Warn("Failed to find dependency gaps, will retry on next backfill cycle")
+		return nil
+	}
+
+	return s.fillableGaps(trans, gaps, dependencyGaps)
+}
+
+// fillableGaps returns the parts of gaps that backfill can start on now, newest first.
+// blocked holds the ranges a dependency has no data for. What is left of a gap next to one
+// and is shorter than the minimum interval waits for the rest of its gap, because padding
+// it to the minimum would process a neighboring range twice.
+func (s *service) fillableGaps(trans models.Transformation, gaps, blocked []admin.GapInfo) []admin.GapInfo {
+	var minInterval uint64
+	if provider, ok := trans.GetHandler().(transformation.IntervalHandler); ok {
+		minInterval = provider.GetMinInterval()
+	}
+
+	maxInterval := s.getMaxInterval(trans.GetHandler())
+	starts, ends := make(map[uint64]struct{}, len(gaps)), make(map[uint64]struct{}, len(gaps))
+
+	for _, gap := range gaps {
+		starts[gap.StartPos], ends[gap.EndPos] = struct{}{}, struct{}{}
+	}
+
+	fillable := make([]admin.GapInfo, 0, len(gaps))
+
+	for _, part := range subtractGaps(gaps, blocked) {
+		size := part.EndPos - part.StartPos
+		_, startsWithGap := starts[part.StartPos]
+		_, endsWithGap := ends[part.EndPos]
+
+		if size < minInterval && startsWithGap && endsWithGap {
+			paddedStart := part.EndPos - min(part.EndPos, minInterval)
+			if !slices.ContainsFunc(blocked, func(b admin.GapInfo) bool {
+				return b.StartPos < part.EndPos && b.EndPos > paddedStart
+			}) {
+				fillable = append(fillable, part)
+			}
+
+			continue
+		}
+
+		// Backfill runs from the newest end down, so a short rest would end up at the
+		// oldest end, next to processed data. Leave it at the blocked end instead.
+		if rest := size % max(maxInterval, 1); !endsWithGap && rest < minInterval {
+			part.EndPos -= rest
+		}
+
+		if size = part.EndPos - part.StartPos; size > 0 && size >= minInterval {
+			fillable = append(fillable, part)
+		}
+	}
+
+	return fillable
+}
+
+// subtractGaps returns the parts of gaps that are outside every blocked range, newest first.
+func subtractGaps(gaps, blocked []admin.GapInfo) []admin.GapInfo {
+	newestFirst := func(a, b admin.GapInfo) int { return cmp.Compare(b.EndPos, a.EndPos) }
+	blocked = slices.SortedFunc(slices.Values(blocked), newestFirst)
+
+	var parts []admin.GapInfo
+
+	for _, gap := range slices.SortedFunc(slices.Values(gaps), newestFirst) {
+		// Later gaps are older, so ranges newer than this gap are done with.
+		for len(blocked) > 0 && blocked[0].StartPos >= gap.EndPos {
+			blocked = blocked[1:]
+		}
+
+		end := gap.EndPos
+
+		for _, b := range blocked {
+			if b.EndPos <= gap.StartPos {
+				break
+			}
+
+			if b.EndPos < end {
+				parts = append(parts, admin.GapInfo{StartPos: b.EndPos, EndPos: end})
+			}
+
+			end = min(end, b.StartPos)
+		}
+
+		if gap.StartPos < end {
+			parts = append(parts, admin.GapInfo{StartPos: gap.StartPos, EndPos: end})
+		}
+	}
+
+	return parts
 }
 
 func (s *service) logGapSummary(trans models.Transformation, gaps []admin.GapInfo, scanRange *backfillScanRange) {
