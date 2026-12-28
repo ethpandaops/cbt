@@ -1,6 +1,7 @@
 package validation
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
@@ -142,16 +143,24 @@ func (v *dependencyValidator) uncoveredByORMember(ctx context.Context, depID str
 	return uncovered, nil
 }
 
-// intersectGaps returns the parts that are in a gap of both a and b.
+// intersectGaps returns the parts that are in a gap of both a and b, oldest first.
+// The gaps within a and within b must not overlap each other.
 func intersectGaps(a, b []admin.GapInfo) []admin.GapInfo {
-	both := make([]admin.GapInfo, 0, len(a))
+	byStart := func(x, y admin.GapInfo) int { return cmp.Compare(x.StartPos, y.StartPos) }
+	a, b = slices.SortedFunc(slices.Values(a), byStart), slices.SortedFunc(slices.Values(b), byStart)
 
-	for _, x := range a {
-		for _, y := range b {
-			start, end := max(x.StartPos, y.StartPos), min(x.EndPos, y.EndPos)
-			if start < end {
-				both = append(both, admin.GapInfo{StartPos: start, EndPos: end})
-			}
+	var both []admin.GapInfo
+
+	for len(a) > 0 && len(b) > 0 {
+		start, end := max(a[0].StartPos, b[0].StartPos), min(a[0].EndPos, b[0].EndPos)
+		if start < end {
+			both = append(both, admin.GapInfo{StartPos: start, EndPos: end})
+		}
+
+		if a[0].EndPos < b[0].EndPos {
+			a = a[1:]
+		} else {
+			b = b[1:]
 		}
 	}
 
