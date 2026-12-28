@@ -1,7 +1,9 @@
 package coordinator
 
 import (
+	"cmp"
 	"context"
+	"slices"
 
 	"github.com/ethpandaops/cbt/pkg/admin"
 	"github.com/ethpandaops/cbt/pkg/models"
@@ -164,29 +166,72 @@ func (s *service) findGaps(ctx context.Context, trans models.Transformation, las
 		return nil
 	}
 
-	return subtractGaps(gaps, dependencyGaps)
+	return s.fillableGaps(trans, gaps, dependencyGaps)
 }
 
-// subtractGaps returns the parts of gaps that are outside every blocked range, in the
-// order of gaps and newest first within each.
-func subtractGaps(gaps, blocked []admin.GapInfo) []admin.GapInfo {
-	for _, b := range blocked {
-		parts := make([]admin.GapInfo, 0, len(gaps)+1)
-
-		for _, gap := range gaps {
-			if gap.EndPos > b.EndPos {
-				parts = append(parts, admin.GapInfo{StartPos: max(gap.StartPos, b.EndPos), EndPos: gap.EndPos})
-			}
-
-			if gap.StartPos < b.StartPos {
-				parts = append(parts, admin.GapInfo{StartPos: gap.StartPos, EndPos: min(gap.EndPos, b.StartPos)})
-			}
-		}
-
-		gaps = parts
+// fillableGaps returns the parts of gaps that backfill can start on now, newest first.
+// blocked holds the ranges a dependency has no data for. A part left between them that is
+// shorter than the minimum interval waits for the rest of its gap, because padding it to
+// the minimum would process a neighbouring range twice.
+func (s *service) fillableGaps(trans models.Transformation, gaps, blocked []admin.GapInfo) []admin.GapInfo {
+	var minInterval uint64
+	if provider, ok := trans.GetHandler().(transformation.IntervalHandler); ok {
+		minInterval = provider.GetMinInterval()
 	}
 
-	return gaps
+	maxInterval := s.getMaxInterval(trans.GetHandler())
+
+	return slices.DeleteFunc(subtractGaps(gaps, blocked), func(part admin.GapInfo) bool {
+		size := part.EndPos - part.StartPos
+		if size >= minInterval {
+			return false
+		}
+
+		if !slices.Contains(gaps, part) {
+			return true
+		}
+
+		padded := admin.GapInfo{StartPos: part.EndPos - min(part.EndPos, determineIntervalForGap(size, minInterval, maxInterval)), EndPos: part.EndPos}
+
+		return slices.ContainsFunc(blocked, func(b admin.GapInfo) bool {
+			return b.StartPos < padded.EndPos && b.EndPos > padded.StartPos
+		})
+	})
+}
+
+// subtractGaps returns the parts of gaps that are outside every blocked range, newest first.
+func subtractGaps(gaps, blocked []admin.GapInfo) []admin.GapInfo {
+	newestFirst := func(a, b admin.GapInfo) int { return cmp.Compare(b.EndPos, a.EndPos) }
+	blocked = slices.SortedFunc(slices.Values(blocked), newestFirst)
+
+	var parts []admin.GapInfo
+
+	for _, gap := range slices.SortedFunc(slices.Values(gaps), newestFirst) {
+		// Later gaps are older, so ranges newer than this gap are done with.
+		for len(blocked) > 0 && blocked[0].StartPos >= gap.EndPos {
+			blocked = blocked[1:]
+		}
+
+		end := gap.EndPos
+
+		for _, b := range blocked {
+			if b.EndPos <= gap.StartPos {
+				break
+			}
+
+			if b.EndPos < end {
+				parts = append(parts, admin.GapInfo{StartPos: b.EndPos, EndPos: end})
+			}
+
+			end = min(end, b.StartPos)
+		}
+
+		if gap.StartPos < end {
+			parts = append(parts, admin.GapInfo{StartPos: gap.StartPos, EndPos: end})
+		}
+	}
+
+	return parts
 }
 
 func (s *service) logGapSummary(trans models.Transformation, gaps []admin.GapInfo, scanRange *backfillScanRange) {
@@ -201,9 +246,14 @@ func (s *service) logGapSummary(trans models.Transformation, gaps []admin.GapInf
 }
 
 func (s *service) processGaps(ctx context.Context, trans models.Transformation, gaps []admin.GapInfo) {
+	const maxGapsToCheck = 10
 	stats := &gapProcessingStats{}
 
 	for i, gap := range gaps {
+		if !s.shouldContinueProcessing(trans.GetID(), stats, i, len(gaps), maxGapsToCheck) {
+			break
+		}
+
 		stats.checked++
 
 		if !s.isGapFillable(ctx, trans, gap, i) {
@@ -223,6 +273,21 @@ type gapProcessingStats struct {
 	checked  int
 	skipped  int
 	enqueued int
+}
+
+func (s *service) shouldContinueProcessing(modelID string, stats *gapProcessingStats, index, totalGaps, maxCheck int) bool {
+	if stats.checked >= maxCheck {
+		observability.RecordBackfillGapCheckLimitReached(modelID)
+		s.log.WithFields(logrus.Fields{
+			"model_id":       modelID,
+			"gaps_checked":   stats.checked,
+			"gaps_skipped":   stats.skipped,
+			"gaps_enqueued":  stats.enqueued,
+			"remaining_gaps": totalGaps - index,
+		}).Debug("Reached max gap check limit, will re-scan for more gaps after completion")
+		return false
+	}
+	return true
 }
 
 func (s *service) handleUnfillableGap(modelID string, gap admin.GapInfo, index int, stats *gapProcessingStats) {

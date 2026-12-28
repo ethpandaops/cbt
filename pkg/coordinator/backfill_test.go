@@ -282,6 +282,21 @@ func TestFindGaps(t *testing.T) {
 	})
 }
 
+// TestShouldContinueProcessing covers both the under-limit and at-limit branches.
+func TestShouldContinueProcessing(t *testing.T) {
+	svc := &service{log: logrus.NewEntry(logrus.New())}
+
+	t.Run("under limit continues", func(t *testing.T) {
+		stats := &gapProcessingStats{checked: 5}
+		assert.True(t, svc.shouldContinueProcessing("m", stats, 5, 20, 10))
+	})
+
+	t.Run("at limit stops", func(t *testing.T) {
+		stats := &gapProcessingStats{checked: 10}
+		assert.False(t, svc.shouldContinueProcessing("m", stats, 10, 20, 10))
+	})
+}
+
 // TestHandleUnfillableGap exercises the stats and logging path.
 func TestHandleUnfillableGap(t *testing.T) {
 	svc := &service{log: logrus.NewEntry(logrus.New())}
@@ -486,7 +501,8 @@ func TestCheckBackfillOpportunities(t *testing.T) {
 	})
 }
 
-// TestProcessGaps covers the unfillable and fillable-then-break branches.
+// TestProcessGaps covers the max-check limit, unfillable, and fillable-then-break
+// branches.
 func TestProcessGaps(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
@@ -515,6 +531,23 @@ func TestProcessGaps(t *testing.T) {
 		gaps := []admin.GapInfo{
 			{StartPos: 100, EndPos: 200},
 			{StartPos: 300, EndPos: 400},
+		}
+		assert.NotPanics(t, func() {
+			svc.processGaps(context.Background(), trans, gaps)
+		})
+	})
+
+	t.Run("reaches max gap check limit", func(t *testing.T) {
+		h := backfillHandler(ctrl, 100, 0, nil, false, true)
+		validator := validation.NewMockValidator()
+		validator.ValidateDependenciesFunc = func(_ context.Context, _ string, _, _ uint64) (validation.Result, error) {
+			return validation.Result{CanProcess: false}, nil
+		}
+		svc := &service{log: logrus.NewEntry(logrus.New()), validator: validator}
+		trans := &testutil.FakeTransformation{ID: "m", Handler: h}
+		gaps := make([]admin.GapInfo, 0, 12)
+		for i := range uint64(12) {
+			gaps = append(gaps, admin.GapInfo{StartPos: i * 100, EndPos: i*100 + 50})
 		}
 		assert.NotPanics(t, func() {
 			svc.processGaps(context.Background(), trans, gaps)

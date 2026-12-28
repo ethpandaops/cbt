@@ -171,3 +171,12 @@ func TestRecordBackfillGapAnalysis(t *testing.T) {
 		metricValue(t, body,
 			`cbt_backfill_gaps_analyzed_total{model="m_gap",result="fillable"}`), 0.0001)
 }
+
+func TestRecordBackfillGapCheckLimitReached(t *testing.T) {
+	RecordBackfillGapCheckLimitReached("m_gaplimit")
+
+	body := scrapeMetrics(t)
+	assert.InDelta(t, 1,
+		metricValue(t, body,
+			`cbt_backfill_gap_check_limit_reached_total{model="m_gaplimit"}`), 0.0001)
+}

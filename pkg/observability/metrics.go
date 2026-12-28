@@ -125,6 +125,15 @@ var (
 		},
 		[]string{"model", "result"}, // result: fillable, blocked, error
 	)
+
+	// BackfillGapCheckLimit tracks when gap check limit is reached
+	BackfillGapCheckLimit = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "cbt_backfill_gap_check_limit_reached_total",
+			Help: "Total number of times the gap check limit was reached",
+		},
+		[]string{"model"},
+	)
 )
 
 // RecordTaskStart records the start of a task
@@ -189,4 +198,9 @@ func RecordModelBounds(model string, minBound, maxBound uint64) {
 // RecordBackfillGapAnalysis records gap analysis results during backfill
 func RecordBackfillGapAnalysis(model, result string) {
 	BackfillGapsAnalyzed.WithLabelValues(model, result).Inc()
+}
+
+// RecordBackfillGapCheckLimitReached records when gap check limit is reached
+func RecordBackfillGapCheckLimitReached(model string) {
+	BackfillGapCheckLimit.WithLabelValues(model).Inc()
 }

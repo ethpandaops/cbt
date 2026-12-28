@@ -42,8 +42,8 @@ type Validator interface {
 	// Use Union for forward fill, Intersection for backfill.
 	GetValidRange(ctx context.Context, modelID string, semantics RangeSemantics) (minPos, maxPos uint64, err error)
 
-	// GetDependencyGaps returns the parts within the dependency bounds where the model
-	// cannot run because a dependency has no data.
+	// GetDependencyGaps returns the parts where the model cannot run because a dependency
+	// has no data. Parts beyond the range from GetValidRange may be missing.
 	GetDependencyGaps(ctx context.Context, modelID string) ([]admin.GapInfo, error)
 
 	// GetStartPosition calculates the starting position for a NEW model.
@@ -137,7 +137,7 @@ func (v *dependencyValidator) ValidateDependencies(
 	}
 
 	requestedEnd := position + interval
-	canProcess := position >= minValid && requestedEnd <= maxValid
+	canProcess := position >= minValid && position <= requestedEnd && requestedEnd <= maxValid
 
 	if !canProcess {
 		// If position is below minValid (e.g., due to limits.min config),
