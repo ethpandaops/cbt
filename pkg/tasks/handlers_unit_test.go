@@ -73,6 +73,10 @@ func (v *fakeHandlerValidator) GetValidRange(_ context.Context, _ string, _ vali
 	return 0, 0, nil
 }
 
+func (v *fakeHandlerValidator) GetDependencyGaps(_ context.Context, _ string) ([]admin.GapInfo, error) {
+	return nil, nil
+}
+
 func (v *fakeHandlerValidator) GetStartPosition(_ context.Context, _ string) (uint64, error) {
 	return 0, nil
 }

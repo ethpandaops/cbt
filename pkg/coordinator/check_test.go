@@ -250,6 +250,54 @@ func TestBackfillDoesNotRequeueCoveredWindowStart(t *testing.T) {
 	assert.Nil(t, w.queued(t, DirectionBack), "50-200 is already processed by the range starting at 0")
 }
 
+// TestBackfillReachesOlderGaps gives the model older ranges it can process behind newer
+// ones its dependency has no data for.
+func TestBackfillReachesOlderGaps(t *testing.T) {
+	t.Run("behind many blocked gaps", func(t *testing.T) {
+		model := []testutil.Range{{Position: 100, Interval: 10}}
+		dep := []testutil.Range{{Position: 100, Interval: 30}}
+
+		for position := uint64(130); position < 530; position += 20 {
+			model = append(model, testutil.Range{Position: position, Interval: 10})
+			dep = append(dep, testutil.Range{Position: position, Interval: 10})
+		}
+
+		w := newCheckWorld(t, map[string][]testutil.Range{checkModel: model, "db.dep": dep})
+		w.svc.Process(w.trans, DirectionBack)
+
+		task := w.queued(t, DirectionBack)
+		require.NotNil(t, task)
+		assert.Equal(t, uint64(120), task.Position)
+	})
+
+	blockedTail := map[string][]testutil.Range{
+		checkModel: {{Position: 100, Interval: 10}, {Position: 200, Interval: 10}},
+		"db.dep":   {{Position: 100, Interval: 50}, {Position: 165, Interval: 20}, {Position: 200, Interval: 10}},
+	}
+
+	t.Run("in the same gap", func(t *testing.T) {
+		w := newCheckWorld(t, blockedTail)
+		w.svc.Process(w.trans, DirectionBack)
+
+		task := w.queued(t, DirectionBack)
+		require.NotNil(t, task)
+		assert.Equal(t, uint64(175), task.Position)
+	})
+
+	t.Run("in the same gap of a model that must not skip", func(t *testing.T) {
+		w := newCheckWorld(t, blockedTail)
+		w.trans.Handler = &sequentialHandler{checkHandler: newCheckHandler(w.deps)}
+		w.svc.Process(w.trans, DirectionBack)
+
+		assert.Nil(t, w.queued(t, DirectionBack))
+	})
+}
+
+// sequentialHandler is a checkHandler that waits for missing data instead of skipping it.
+type sequentialHandler struct{ *checkHandler }
+
+func (h *sequentialHandler) AllowGapSkipping() bool { return false }
+
 // checkSimulation changes the admin table and the queue while checks run, the way workers
 // and other models do, and fails the test as soon as a check queues a range it should not.
 type checkSimulation struct {

@@ -3,6 +3,8 @@ package validation
 import (
 	"context"
 	"sync"
+
+	"github.com/ethpandaops/cbt/pkg/admin"
 )
 
 // MockValidator is a mock implementation of Validator for testing
@@ -12,6 +14,7 @@ type MockValidator struct {
 	// Control behavior
 	ValidateDependenciesFunc func(ctx context.Context, modelID string, position, interval uint64) (Result, error)
 	GetValidRangeFunc        func(ctx context.Context, modelID string, semantics RangeSemantics) (uint64, uint64, error)
+	GetDependencyGapsFunc    func(ctx context.Context, modelID string) ([]admin.GapInfo, error)
 	GetStartPositionFunc     func(ctx context.Context, modelID string) (uint64, error)
 
 	// Track calls for assertions
@@ -75,6 +78,15 @@ func (m *MockValidator) GetValidRange(ctx context.Context, modelID string, seman
 	}
 
 	return 0, 0, nil
+}
+
+// GetDependencyGaps implements Validator
+func (m *MockValidator) GetDependencyGaps(ctx context.Context, modelID string) ([]admin.GapInfo, error) {
+	if m.GetDependencyGapsFunc != nil {
+		return m.GetDependencyGapsFunc(ctx, modelID)
+	}
+
+	return nil, nil
 }
 
 // GetStartPosition implements Validator

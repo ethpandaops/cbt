@@ -153,6 +153,39 @@ func (s *service) findGaps(ctx context.Context, trans models.Transformation, las
 
 	// Log gap summary
 	s.logGapSummary(trans, gaps, scanRange)
+
+	if !s.shouldAllowGapSkipping(trans.GetHandler()) {
+		return gaps
+	}
+
+	dependencyGaps, err := s.validator.GetDependencyGaps(ctx, trans.GetID())
+	if err != nil {
+		s.log.WithError(err).WithField("model_id", trans.GetID()).Warn("Failed to find dependency gaps, will retry on next backfill cycle")
+		return nil
+	}
+
+	return subtractGaps(gaps, dependencyGaps)
+}
+
+// subtractGaps returns the parts of gaps that are outside every blocked range, in the
+// order of gaps and newest first within each.
+func subtractGaps(gaps, blocked []admin.GapInfo) []admin.GapInfo {
+	for _, b := range blocked {
+		parts := make([]admin.GapInfo, 0, len(gaps)+1)
+
+		for _, gap := range gaps {
+			if gap.EndPos > b.EndPos {
+				parts = append(parts, admin.GapInfo{StartPos: max(gap.StartPos, b.EndPos), EndPos: gap.EndPos})
+			}
+
+			if gap.StartPos < b.StartPos {
+				parts = append(parts, admin.GapInfo{StartPos: gap.StartPos, EndPos: min(gap.EndPos, b.StartPos)})
+			}
+		}
+
+		gaps = parts
+	}
+
 	return gaps
 }
 
@@ -168,14 +201,9 @@ func (s *service) logGapSummary(trans models.Transformation, gaps []admin.GapInf
 }
 
 func (s *service) processGaps(ctx context.Context, trans models.Transformation, gaps []admin.GapInfo) {
-	const maxGapsToCheck = 10
 	stats := &gapProcessingStats{}
 
 	for i, gap := range gaps {
-		if !s.shouldContinueProcessing(trans.GetID(), stats, i, len(gaps), maxGapsToCheck) {
-			break
-		}
-
 		stats.checked++
 
 		if !s.isGapFillable(ctx, trans, gap, i) {
@@ -195,21 +223,6 @@ type gapProcessingStats struct {
 	checked  int
 	skipped  int
 	enqueued int
-}
-
-func (s *service) shouldContinueProcessing(modelID string, stats *gapProcessingStats, index, totalGaps, maxCheck int) bool {
-	if stats.checked >= maxCheck {
-		observability.RecordBackfillGapCheckLimitReached(modelID)
-		s.log.WithFields(logrus.Fields{
-			"model_id":       modelID,
-			"gaps_checked":   stats.checked,
-			"gaps_skipped":   stats.skipped,
-			"gaps_enqueued":  stats.enqueued,
-			"remaining_gaps": totalGaps - index,
-		}).Debug("Reached max gap check limit, will re-scan for more gaps after completion")
-		return false
-	}
-	return true
 }
 
 func (s *service) handleUnfillableGap(modelID string, gap admin.GapInfo, index int, stats *gapProcessingStats) {
