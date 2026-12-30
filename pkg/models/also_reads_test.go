@@ -75,10 +75,11 @@ func TestAlsoReadsStaysOutOfTheGraph(t *testing.T) {
 	assert.Empty(t, s.GetDAG().GetDependencies("analytics.labels"))
 }
 
-func TestAlsoReadsMustNameAModel(t *testing.T) {
-	_, err := startModels(t, map[string]string{"blocks.sql": externalBlocks}, map[string]string{
-		"daily.sql": incrementalModel("daily", "block", "dependencies: [\"{{external}}.blocks\"]\nalso_reads: [\"{{transformation}}.lables\"]"),
+// A model runs even when only some models are loaded and one it reads isn't among them.
+func TestAlsoReadsMayNameAnUnloadedModel(t *testing.T) {
+	s, err := startModels(t, map[string]string{"blocks.sql": externalBlocks}, map[string]string{
+		"daily.sql": incrementalModel("daily", "block", "dependencies: [\"{{external}}.blocks\"]\nalso_reads: [\"{{transformation}}.labels\"]"),
 	}, nil)
-	require.ErrorIs(t, err, ErrUnknownAlsoRead)
-	require.ErrorContains(t, err, "analytics.daily also_reads analytics.lables")
+	require.NoError(t, err)
+	assert.Len(t, s.GetDAG().GetTransformationNodes(), 1)
 }
