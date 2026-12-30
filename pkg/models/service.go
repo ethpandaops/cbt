@@ -100,6 +100,10 @@ func (s *service) parseModels() error {
 
 	if len(externalFiles) > 0 {
 		for _, file := range externalFiles {
+			if blankErr := rejectBlankVisibility(file); blankErr != nil {
+				return blankErr
+			}
+
 			externalModel, parseErr := NewExternal(file.Content, file.FilePath)
 			if parseErr != nil {
 				return parseErr
@@ -151,6 +155,10 @@ func (s *service) parseModels() error {
 
 // processTransformationFile processes a single transformation file
 func (s *service) processTransformationFile(file *ModelFile) (Transformation, error) {
+	if err := rejectBlankVisibility(file); err != nil {
+		return nil, err
+	}
+
 	transformationModel, err := NewTransformation(file.Content, file.FilePath)
 	if err != nil {
 		return nil, err
@@ -190,11 +198,12 @@ func (s *service) substitutePlaceholders(model Transformation) {
 }
 
 // warnUnknownAlsoReads logs also_reads entries that name no loaded model. They don't stop the models from running, since
-// nothing waits for them and only some of the models may be loaded.
+// nothing waits for them and only some of the models may be loaded. The visibility of those models may differ then, so
+// Visibilities refuses such entries.
 func (s *service) warnUnknownAlsoReads() {
 	s.unknownReads = s.unknownAlsoReads()
 	for _, unknown := range s.unknownReads {
-		s.log.WithFields(logrus.Fields{"model": unknown[0], "also_reads": unknown[1]}).Warn("also_reads names a model that is not loaded")
+		s.log.WithFields(logrus.Fields{"model": unknown[0], "also_reads": unknown[1]}).Warn("also_reads names a model that is not loaded, so it doesn't count towards visibility")
 	}
 }
 

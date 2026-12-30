@@ -141,6 +141,9 @@ func TestInvalidVisibilityIsRejected(t *testing.T) {
 		{"unknown value", "", "visibility: hidden", `analytics.a has "hidden"`},
 		{"misspelled key", "", "visiblity: private", "field visiblity not found"},
 		{"misspelled key on an external", "visiblity: private", "", "field visiblity not found"},
+		{"blank value", "", "visibility:", "a.sql has no value"},
+		{"empty value", "", `visibility: ""`, "a.sql has no value"},
+		{"blank value on an external", "visibility: # private", "", "input.sql has no value"},
 		{"public external", "visibility: public", "", `external model raw.input has "public"`},
 		{"forced without a reason", "visibility: private", "visibility: public", "needs a public_reason: analytics.a"},
 		{"forced with a blank reason", "visibility: private", "visibility: public\npublic_reason: \" \"", "needs a public_reason: analytics.a"},
@@ -183,6 +186,15 @@ func TestVisibilities(t *testing.T) {
 		{ID: "analytics.a", Type: TypeTransformation, Visibility: "private", PrivateReads: []string{"raw.input"}},
 		{ID: "raw.input", Type: TypeExternal, Visibility: "private"},
 	}, got)
+}
+
+// Only some of the models may be loaded, so a private input of a forced public model may be missing.
+func TestForcedPublicStartsWithoutItsPrivateInput(t *testing.T) {
+	s, err := startModels(t, map[string]string{"blocks.sql": externalBlocks}, map[string]string{
+		"totals.sql": incrementalModel("totals", "block", onBlocks+"\nalso_reads: [\"{{transformation}}.secret\"]"+forced),
+	}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"totals": "analytics"}, databases(s))
 }
 
 func TestVisibilitiesNeedsEveryModel(t *testing.T) {

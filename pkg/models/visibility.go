@@ -1,6 +1,7 @@
 package models
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"slices"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/ethpandaops/cbt/pkg/clickhouse"
 	"github.com/sirupsen/logrus"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -97,7 +99,12 @@ func (s *service) resolveVisibilities() error {
 		visibility := newModelVisibility(model.GetID(), TypeTransformation, private, reads[model.GetID()])
 		visibility.PublicReason = strings.TrimSpace(model.GetConfig().PublicReason)
 
-		if err := visibility.validateForced(model.GetConfig().Visibility == visibilityPublic); err != nil {
+		err := visibility.validateForced(model.GetConfig().Visibility == visibilityPublic)
+		if errors.Is(err, ErrNothingPrivate) && s.readsUnloadedModel(model.GetID()) {
+			err = nil
+		}
+
+		if err != nil {
 			return err
 		}
 
@@ -105,6 +112,26 @@ func (s *service) resolveVisibilities() error {
 	}
 
 	slices.SortFunc(s.visibilities, func(a, b ModelVisibility) int { return strings.Compare(a.ID, b.ID) })
+
+	return nil
+}
+
+// rejectBlankVisibility returns an error for a model file with a visibility key and no value, which YAML decodes the same
+// as no key.
+func rejectBlankVisibility(file *ModelFile) error {
+	frontmatter, _, _ := bytes.Cut(file.Content, []byte("\n---\n"))
+
+	var keys struct {
+		Visibility yaml.Node `yaml:"visibility"`
+	}
+
+	if err := yaml.Unmarshal(frontmatter, &keys); err != nil {
+		return fmt.Errorf("failed to parse %s: %w", file.FilePath, err)
+	}
+
+	if !keys.Visibility.IsZero() && strings.TrimSpace(keys.Visibility.Value) == "" {
+		return fmt.Errorf("%w: %s has no value", ErrInvalidVisibility, file.FilePath)
+	}
 
 	return nil
 }
@@ -174,6 +201,11 @@ func (v *ModelVisibility) validateForced(forced bool) error {
 	}
 
 	return nil
+}
+
+// readsUnloadedModel reports whether the model has an also_reads entry that is not loaded, so it may read a private one.
+func (s *service) readsUnloadedModel(id string) bool {
+	return slices.ContainsFunc(s.unknownReads, func(unknown [2]string) bool { return unknown[0] == id })
 }
 
 // movePrivateModels gives every private transformation its private database, and points its readers there.
