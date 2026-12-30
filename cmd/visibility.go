@@ -24,6 +24,10 @@ It needs only the models section of the config, and no connection to ClickHouse 
 			return err
 		}
 
+		if err = config.Models.Validate(); err != nil {
+			return err
+		}
+
 		log := logrus.New()
 		log.SetLevel(logrus.WarnLevel)
 
