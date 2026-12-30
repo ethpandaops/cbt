@@ -636,9 +636,9 @@ public_reason: "Daily totals, no individual rows"
 
 What reads it is public again, unless it has another private input. Loading fails for an unknown value, a missing reason, or a forced public model without private inputs.
 
-Read other tables through `.dep`, which knows the database of every model in `dependencies` and `also_reads`. `{{ .self.database }}` only finds tables with the same visibility.
+Read other tables through `.dep`, or `DEP_*` variables in a script, which name the database of every model in `dependencies` and `also_reads`. `{{ .self.database }}` only finds tables with the same visibility.
 
-`cbt visibility --config config.yaml` prints the result for every model as JSON. Overrides don't affect it, so it is the same on every network.
+`cbt visibility --config config.yaml` prints the result for every model as JSON, and fails if an `also_reads` entry names no model. Overrides don't affect it, so it is the same on every network.
 
 #### Template Variables
 
@@ -775,7 +775,7 @@ Environment variables provided to scripts:
 - `TASK_MODEL`: Full model identifier (database.table)
 - `TASK_INTERVAL`: Interval size being processed (incremental only)
 - `SELF_DATABASE`, `SELF_TABLE`: Target table info
-- `DEP_<MODEL>_DATABASE`, `DEP_<MODEL>_TABLE`: Dependency info (uppercase, dots/hyphens → underscores)
+- `DEP_<MODEL>_DATABASE`, `DEP_<MODEL>_TABLE`: Database and table of each model in `dependencies` and `also_reads` (uppercase, dots/hyphens → underscores)
 
 **Custom environment variables:**
 

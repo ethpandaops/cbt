@@ -23,6 +23,8 @@ var (
 	ErrInvalidVisibility = errors.New("invalid visibility")
 	// ErrPublicReasonRequired is returned when a model is forced public without saying why
 	ErrPublicReasonRequired = errors.New("visibility: public needs a public_reason")
+	// ErrUnknownAlsoRead is returned when an also_reads entry names no model
+	ErrUnknownAlsoRead = errors.New("also_reads names a model that does not exist")
 	// ErrNothingPrivate is returned when a model is forced public but reads nothing private
 	ErrNothingPrivate = errors.New("visibility: public is only for a model that reads a private one")
 )
@@ -39,12 +41,17 @@ type ModelVisibility struct {
 }
 
 // Visibilities loads the configured models and returns the visibility of each, sorted by ID. Overrides don't affect it.
+// It needs every model: an also_reads entry that names none is an error, since the model's visibility may depend on it.
 func Visibilities(log logrus.FieldLogger, cfg *Config) ([]ModelVisibility, error) {
 	s := &service{config: cfg, log: log, dag: NewDependencyGraph()}
 	s.templateEngine = NewTemplateEngine(&clickhouse.Config{}, s.dag, cfg.Env)
 
 	if err := s.Start(); err != nil {
 		return nil, err
+	}
+
+	if len(s.unknownReads) > 0 {
+		return nil, fmt.Errorf("%w: %s also_reads %s", ErrUnknownAlsoRead, s.unknownReads[0][0], s.unknownReads[0][1])
 	}
 
 	return s.visibilities, nil

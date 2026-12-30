@@ -113,6 +113,25 @@ func TestVisibilityMovesReadsInSQL(t *testing.T) {
 	assert.Equal(t, "SELECT * FROM `private_analytics`.`marked`, `private_analytics`.`off`, `analytics`.`plain` INTO analytics", sql)
 }
 
+// A script gets the database of each table it reads in its environment.
+func TestVisibilityMovesReadsInScripts(t *testing.T) {
+	s, err := startModels(t, map[string]string{"blocks.sql": externalBlocks}, map[string]string{
+		"marked.sql": incrementalModel("marked", "block", onBlocks+"\nvisibility: private"),
+		"plain.sql":  incrementalModel("plain", "block", onBlocks),
+		"report.yml": "type: scheduled\ntable: report\nschedule: \"@every 1h\"\nexec: \"true\"\ndependencies: [\"{{transformation}}.plain\"]\nalso_reads: [\"{{transformation}}.marked\"]\n",
+	}, nil)
+	require.NoError(t, err)
+
+	model, err := s.GetDAG().GetTransformationNode("private_analytics.report")
+	require.NoError(t, err)
+
+	env, err := s.GetTransformationEnvironmentVariables(model, 0, 1, time.Unix(0, 0))
+	require.NoError(t, err)
+	assert.Contains(t, *env, "SELF_DATABASE=private_analytics")
+	assert.Contains(t, *env, "DEP_ANALYTICS_PLAIN_DATABASE=analytics")
+	assert.Contains(t, *env, "DEP_PRIVATE_ANALYTICS_MARKED_DATABASE=private_analytics")
+}
+
 func TestInvalidVisibilityIsRejected(t *testing.T) {
 	tests := []struct {
 		name            string
@@ -164,4 +183,15 @@ func TestVisibilities(t *testing.T) {
 		{ID: "analytics.a", Type: TypeTransformation, Visibility: "private", PrivateReads: []string{"raw.input"}},
 		{ID: "raw.input", Type: TypeExternal, Visibility: "private"},
 	}, got)
+}
+
+func TestVisibilitiesNeedsEveryModel(t *testing.T) {
+	s, err := startModels(t, map[string]string{"blocks.sql": externalBlocks}, map[string]string{
+		"a.sql": incrementalModel("a", "block", onBlocks+"\nalso_reads: [\"{{transformation}}.lables\"]"),
+	}, nil)
+	require.NoError(t, err)
+
+	_, err = Visibilities(logrus.New(), s.config)
+	require.ErrorIs(t, err, ErrUnknownAlsoRead)
+	require.ErrorContains(t, err, "analytics.a also_reads analytics.lables")
 }

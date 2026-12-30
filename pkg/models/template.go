@@ -306,12 +306,26 @@ func (t *TemplateEngine) GetTransformationEnvironmentVariables(model Transformat
 			allDeps = depProvider.GetFlattenedDependencies()
 		}
 	}
+	nodes := make(map[string]Node, len(allDeps))
+
 	for _, depID := range allDeps {
 		dep, err := t.dag.GetNode(depID)
 		if err != nil {
 			return nil, fmt.Errorf("failed to get dependency: %w", err)
 		}
 
+		nodes[depID] = dep
+	}
+
+	if reader, ok := handler.(interface{ GetAlsoReads() []string }); ok {
+		for _, id := range reader.GetAlsoReads() {
+			allDeps = append(allDeps, id)
+			nodes[id] = t.readable[id]
+		}
+	}
+
+	for _, depID := range allDeps {
+		dep := nodes[depID]
 		uppercaseName := strings.ToUpper(strings.ReplaceAll(depID, ".", "_"))
 
 		if dep.NodeType == NodeTypeTransformation {

@@ -41,6 +41,7 @@ type service struct {
 	transformationModels []Transformation
 	externalModels       []External
 	visibilities         []ModelVisibility
+	unknownReads         [][2]string // Model and entry of each also_reads that names no loaded model
 }
 
 // NewService creates a new worker application
@@ -191,6 +192,16 @@ func (s *service) substitutePlaceholders(model Transformation) {
 // warnUnknownAlsoReads logs also_reads entries that name no loaded model. They don't stop the models from running, since
 // nothing waits for them and only some of the models may be loaded.
 func (s *service) warnUnknownAlsoReads() {
+	s.unknownReads = s.unknownAlsoReads()
+	for _, unknown := range s.unknownReads {
+		s.log.WithFields(logrus.Fields{"model": unknown[0], "also_reads": unknown[1]}).Warn("also_reads names a model that is not loaded")
+	}
+}
+
+// unknownAlsoReads returns the model and entry of each also_reads entry that names no loaded model.
+func (s *service) unknownAlsoReads() [][2]string {
+	var unknown [][2]string
+
 	known := s.buildTypeMapping()
 
 	for _, model := range s.transformationModels {
@@ -201,10 +212,12 @@ func (s *service) warnUnknownAlsoReads() {
 
 		for _, id := range reader.GetAlsoReads() {
 			if _, exists := known[id]; !exists {
-				s.log.WithFields(logrus.Fields{"model": model.GetID(), "also_reads": id}).Warn("also_reads names a model that is not loaded")
+				unknown = append(unknown, [2]string{model.GetID(), id})
 			}
 		}
 	}
+
+	return unknown
 }
 
 func (s *service) applyOverrides() {
