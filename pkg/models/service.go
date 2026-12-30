@@ -14,8 +14,6 @@ import (
 var (
 	// ErrOverrideModelNotFound is returned when an override key doesn't match any loaded model
 	ErrOverrideModelNotFound = errors.New("no matching model found for override key")
-	// ErrUnknownAlsoRead is returned when an also_reads entry names no model
-	ErrUnknownAlsoRead = errors.New("also_reads names a model that does not exist")
 )
 
 // Service defines the interface for the models service (ethPandaOps pattern)
@@ -133,9 +131,7 @@ func (s *service) parseModels() error {
 	}
 
 	// Checked before overrides, so a model may read one that is disabled here.
-	if err := s.validateAlsoReads(); err != nil {
-		return err
-	}
+	s.warnUnknownAlsoReads()
 
 	// Resolved before overrides too, so a model has the same visibility on every network.
 	if err := s.resolveVisibilities(); err != nil {
@@ -192,8 +188,9 @@ func (s *service) substitutePlaceholders(model Transformation) {
 	}
 }
 
-// validateAlsoReads checks that every also_reads entry names a model.
-func (s *service) validateAlsoReads() error {
+// warnUnknownAlsoReads logs also_reads entries that name no loaded model. They don't stop the models from running, since
+// nothing waits for them and only some of the models may be loaded.
+func (s *service) warnUnknownAlsoReads() {
 	known := s.buildTypeMapping()
 
 	for _, model := range s.transformationModels {
@@ -204,12 +201,10 @@ func (s *service) validateAlsoReads() error {
 
 		for _, id := range reader.GetAlsoReads() {
 			if _, exists := known[id]; !exists {
-				return fmt.Errorf("%w: %s also_reads %s", ErrUnknownAlsoRead, model.GetID(), id)
+				s.log.WithFields(logrus.Fields{"model": model.GetID(), "also_reads": id}).Warn("also_reads names a model that is not loaded")
 			}
 		}
 	}
-
-	return nil
 }
 
 func (s *service) applyOverrides() {

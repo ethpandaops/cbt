@@ -619,7 +619,7 @@ also_reads:
   - {{transformation}}.labels
 ```
 
-It never affects bounds, gaps, fill or scheduling, and is not part of the dependency graph. So it can name a model with another interval type, a model that depends on this one, or a model that an override disables. Every entry must name a model.
+It never affects bounds, gaps, fill or scheduling, and is not part of the dependency graph. So it can name a model with another interval type, a model that depends on this one, or a model that an override disables. CBT logs a warning for an entry that names no loaded model.
 
 #### Visibility
 
