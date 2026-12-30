@@ -367,19 +367,6 @@ table: beacon_blocks
 ---
 ```
 
-##### Reads that are not dependencies
-
-`also_reads` lists models whose tables the SQL or script reads without waiting for them, with the same references as `dependencies`:
-
-```yaml
-dependencies:
-  - {{transformation}}.hourly_stats
-also_reads:
-  - {{transformation}}.labels
-```
-
-It never affects bounds, gaps, fill or scheduling, and is not part of the dependency graph. So it can name a model with another interval type, a model that depends on this one, or a model that an override disables. Every entry must name a model.
-
 #### Template Variables
 
 Models support Go template syntax with the following variables:
@@ -620,6 +607,19 @@ When CBT processes OR groups:
 2. A part that no member covers is a gap, and is skipped or waited for like any other dependency gap
 3. Your SQL decides which member to read where several have data
 4. Validation fails if none of the dependencies in the group has data
+
+##### Reads that are not dependencies
+
+`also_reads` lists models whose tables the SQL or script reads without waiting for them, with the same references as `dependencies`:
+
+```yaml
+dependencies:
+  - {{transformation}}.hourly_stats
+also_reads:
+  - {{transformation}}.labels
+```
+
+It never affects bounds, gaps, fill or scheduling, and is not part of the dependency graph. So it can name a model with another interval type, a model that depends on this one, or a model that an override disables. Every entry must name a model.
 
 #### Template Variables
 
