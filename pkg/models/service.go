@@ -14,6 +14,8 @@ import (
 var (
 	// ErrOverrideModelNotFound is returned when an override key doesn't match any loaded model
 	ErrOverrideModelNotFound = errors.New("no matching model found for override key")
+	// ErrUnknownAlsoRead is returned when an also_reads entry names no model
+	ErrUnknownAlsoRead = errors.New("also_reads names a model that does not exist")
 )
 
 // Service defines the interface for the models service (ethPandaOps pattern)
@@ -129,6 +131,11 @@ func (s *service) parseModels() error {
 		s.transformationModels = append(s.transformationModels, model)
 	}
 
+	// Checked before overrides, so a model may read one that is disabled here.
+	if err := s.validateAlsoReads(); err != nil {
+		return err
+	}
+
 	// Apply overrides after all models are loaded
 	s.applyOverrides()
 
@@ -173,6 +180,26 @@ func (s *service) substitutePlaceholders(model Transformation) {
 			s.config.Transformation.DefaultDatabase,
 		)
 	}
+}
+
+// validateAlsoReads checks that every also_reads entry names a model.
+func (s *service) validateAlsoReads() error {
+	known := s.buildTypeMapping()
+
+	for _, model := range s.transformationModels {
+		reader, ok := model.GetHandler().(interface{ GetAlsoReads() []string })
+		if !ok {
+			continue
+		}
+
+		for _, id := range reader.GetAlsoReads() {
+			if _, exists := known[id]; !exists {
+				return fmt.Errorf("%w: %s also_reads %s", ErrUnknownAlsoRead, model.GetID(), id)
+			}
+		}
+	}
+
+	return nil
 }
 
 func (s *service) applyOverrides() {

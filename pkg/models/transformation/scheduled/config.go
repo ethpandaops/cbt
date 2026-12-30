@@ -21,6 +21,7 @@ type Config struct {
 	Table        string                      `yaml:"table"`
 	Schedule     string                      `yaml:"schedule"` // Cron expression for scheduling
 	Dependencies []transformation.Dependency `yaml:"dependencies,omitempty"`
+	AlsoReads    []string                    `yaml:"also_reads,omitempty"`
 	Tags         []string                    `yaml:"tags,omitempty"`
 	// Env and Exec are never read from this struct; they exist only so the strict
 	// YAML decoder (KnownFields) accepts those keys. Consumption happens via

@@ -49,6 +49,7 @@ type DependencyBase struct {
 	dependencies func() []Dependency
 	original     func() []Dependency
 	setOriginal  func([]Dependency)
+	alsoReads    func() []string
 }
 
 // NewDependencyBase wires a DependencyBase to a handler's config accessors.
@@ -59,6 +60,7 @@ func NewDependencyBase(
 	dependencies func() []Dependency,
 	original func() []Dependency,
 	setOriginal func([]Dependency),
+	alsoReads func() []string,
 ) DependencyBase {
 	return DependencyBase{
 		adminTable:   adminTable,
@@ -67,6 +69,7 @@ func NewDependencyBase(
 		dependencies: dependencies,
 		original:     original,
 		setOriginal:  setOriginal,
+		alsoReads:    alsoReads,
 	}
 }
 
@@ -104,8 +107,18 @@ func (b *DependencyBase) GetFlattenedDependencies() []string {
 	return result
 }
 
+// GetAlsoReads returns the models this transformation reads without depending on them.
+func (b *DependencyBase) GetAlsoReads() []string {
+	return b.alsoReads()
+}
+
 // SubstituteDependencyPlaceholders replaces {{external}} and {{transformation}} placeholders.
 func (b *DependencyBase) SubstituteDependencyPlaceholders(externalDefaultDB, transformationDefaultDB string) {
+	alsoReads := b.alsoReads()
+	for i := range alsoReads {
+		alsoReads[i] = substitutePlaceholders(alsoReads[i], externalDefaultDB, transformationDefaultDB)
+	}
+
 	b.setOriginal(SubstituteDependencyPlaceholders(
 		b.dependencies(),
 		externalDefaultDB,

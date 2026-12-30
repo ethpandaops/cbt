@@ -112,6 +112,7 @@ func newTestDependencyBase(
 		func() []Dependency { return deps },
 		func() []Dependency { return *original },
 		func(d []Dependency) { *original = d },
+		func() []string { return nil },
 	)
 }
 

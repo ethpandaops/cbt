@@ -35,6 +35,7 @@ func newHandler(config *Config, adminTable transformation.AdminTable) *Handler {
 			func() []transformation.Dependency { return config.Dependencies },
 			func() []transformation.Dependency { return config.OriginalDependencies },
 			func(deps []transformation.Dependency) { config.OriginalDependencies = deps },
+			func() []string { return config.AlsoReads },
 		),
 		config: config,
 	}

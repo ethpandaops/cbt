@@ -31,6 +31,7 @@ func NewHandler(data []byte, adminTable transformation.AdminTable) (*Handler, er
 			func() []transformation.Dependency { return config.Dependencies },
 			func() []transformation.Dependency { return config.OriginalDependencies },
 			func(deps []transformation.Dependency) { config.OriginalDependencies = deps },
+			func() []string { return config.AlsoReads },
 		),
 		config: config,
 	}, nil
