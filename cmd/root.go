@@ -55,7 +55,7 @@ dependency management, and interval-based processing.`,
 // Execute adds all child commands to the root command and sets flags appropriately.
 func Execute() {
 	if err := rootCmd.Execute(); err != nil {
-		fmt.Println(err)
+		fmt.Fprintln(os.Stderr, err)
 		osExit(1)
 	}
 }
