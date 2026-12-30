@@ -33,6 +33,9 @@ type Config struct {
 	Database string            `yaml:"database"` // Optional, can fall back to default
 	Table    string            `yaml:"table"`    // Required
 	Env      map[string]string `yaml:"env,omitempty"`
+
+	Visibility   string `yaml:"visibility,omitempty"`    // "private", "public" to stay public despite private inputs, or empty to inherit
+	PublicReason string `yaml:"public_reason,omitempty"` // Required with visibility "public"
 }
 
 // Validate checks if the base configuration is valid

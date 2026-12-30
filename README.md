@@ -621,6 +621,25 @@ also_reads:
 
 It never affects bounds, gaps, fill or scheduling, and is not part of the dependency graph. So it can name a model with another interval type, a model that depends on this one, or a model that an override disables. Every entry must name a model.
 
+#### Visibility
+
+Models are public unless marked. `visibility: private` on an external or transformation model makes it private, along with every transformation that reads it, directly or through others. Both `dependencies` and `also_reads` count, and one private input is enough.
+
+A private transformation lives in the database `private_<database>`, which you create along with its tables. Grant that database only to the ClickHouse users who may read private tables. CBT needs access to both. An external model's own table stays where it is.
+
+A transformation that is safe to publish, such as a total, can stay public despite its private inputs. It must say why:
+
+```yaml
+visibility: public
+public_reason: "Daily totals, no individual rows"
+```
+
+What reads it is public again, unless it has another private input. Loading fails for an unknown value, a missing reason, or a forced public model without private inputs.
+
+Read other tables through `.dep`, which knows the database of every model in `dependencies` and `also_reads`. `{{ .self.database }}` only finds tables with the same visibility.
+
+`cbt visibility --config config.yaml` prints the result for every model as JSON. Overrides don't affect it, so it is the same on every network.
+
 #### Template Variables
 
 Models support Go template syntax. Available variables depend on the transformation type:

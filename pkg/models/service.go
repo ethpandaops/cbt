@@ -42,6 +42,7 @@ type service struct {
 	templateEngine       *TemplateEngine
 	transformationModels []Transformation
 	externalModels       []External
+	visibilities         []ModelVisibility
 }
 
 // NewService creates a new worker application
@@ -136,8 +137,17 @@ func (s *service) parseModels() error {
 		return err
 	}
 
-	// Apply overrides after all models are loaded
+	// Resolved before overrides too, so a model has the same visibility on every network.
+	if err := s.resolveVisibilities(); err != nil {
+		return err
+	}
+
+	externals, transformations := s.externalModels, s.transformationModels
+
+	// Apply overrides after all models are loaded, and before private models move: overrides use their public ID.
 	s.applyOverrides()
+	s.movePrivateModels(transformations)
+	s.templateEngine.setReadable(externals, transformations)
 
 	return nil
 }

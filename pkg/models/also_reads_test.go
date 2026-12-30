@@ -39,15 +39,13 @@ func startModels(t *testing.T, externals, transformations map[string]string, ove
 	return s, err
 }
 
-const externalBlocks = `---
-table: blocks
-interval:
-  type: block
-cache:
-  incremental_scan_interval: 10s
-  full_scan_interval: 5m
----
-SELECT 1 AS min, 2 AS max`
+// externalBlocks is an external model without a visibility.
+var externalBlocks = externalWith("blocks", "") //nolint:gochecknoglobals // Shared fixture
+
+// externalWith is an external model with an extra frontmatter line.
+func externalWith(table, extra string) string {
+	return "---\ntable: " + table + "\n" + extra + "\ninterval:\n  type: block\ncache:\n  incremental_scan_interval: 10s\n  full_scan_interval: 5m\n---\nSELECT 1 AS min, 2 AS max"
+}
 
 // incrementalModel is an incremental transformation of the given interval type, with extra frontmatter lines.
 func incrementalModel(table, intervalType, extra string) string {

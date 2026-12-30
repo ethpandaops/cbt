@@ -47,6 +47,8 @@ type Config struct {
 	Cache    *CacheConfig    `yaml:"cache"`
 	Lag      uint64          `yaml:"lag"`
 	Interval *IntervalConfig `yaml:"interval" json:"interval"`
+
+	Visibility string `yaml:"visibility,omitempty" json:"-"` // "private", or empty for public
 }
 
 // Validate checks if the external configuration is valid

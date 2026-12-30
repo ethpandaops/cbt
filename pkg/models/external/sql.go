@@ -31,15 +31,18 @@ func NewSQL(content []byte) (*SQL, error) {
 		return nil, ErrInvalidFrontmatter
 	}
 
-	var config *SQL
-	// Parse YAML frontmatter (skip "---\n" prefix)
-	if err := yaml.Unmarshal(parts[0][4:], &config); err != nil {
+	var config SQL
+	// Parse YAML frontmatter (skip "---\n" prefix), rejecting unknown keys
+	decoder := yaml.NewDecoder(bytes.NewReader(parts[0][4:]))
+	decoder.KnownFields(true)
+
+	if err := decoder.Decode(&config); err != nil {
 		return nil, fmt.Errorf("failed to parse frontmatter: %w", err)
 	}
 
 	config.Content = string(parts[1])
 
-	return config, nil
+	return &config, nil
 }
 
 // Validate checks if the external SQL model is valid

@@ -3,6 +3,7 @@ package transformation
 import (
 	"bytes"
 	"fmt"
+	"slices"
 
 	"github.com/ethpandaops/cbt/pkg/models/modelid"
 	"gopkg.in/yaml.v3"
@@ -50,6 +51,8 @@ type DependencyBase struct {
 	original     func() []Dependency
 	setOriginal  func([]Dependency)
 	alsoReads    func() []string
+
+	originalAlsoReads []string
 }
 
 // NewDependencyBase wires a DependencyBase to a handler's config accessors.
@@ -112,9 +115,39 @@ func (b *DependencyBase) GetAlsoReads() []string {
 	return b.alsoReads()
 }
 
+// GetOriginalAlsoReads returns GetAlsoReads as written, before placeholder substitution.
+func (b *DependencyBase) GetOriginalAlsoReads() []string {
+	return b.originalAlsoReads
+}
+
+// MoveReads points dependencies and also_reads at models whose ID changed.
+func (b *DependencyBase) MoveReads(moved map[string]string) {
+	move := func(id *string) {
+		if to, ok := moved[*id]; ok {
+			*id = to
+		}
+	}
+
+	deps := b.dependencies()
+	for i := range deps {
+		move(&deps[i].SingleDep)
+
+		for j := range deps[i].GroupDeps {
+			move(&deps[i].GroupDeps[j])
+		}
+	}
+
+	alsoReads := b.alsoReads()
+	for i := range alsoReads {
+		move(&alsoReads[i])
+	}
+}
+
 // SubstituteDependencyPlaceholders replaces {{external}} and {{transformation}} placeholders.
 func (b *DependencyBase) SubstituteDependencyPlaceholders(externalDefaultDB, transformationDefaultDB string) {
 	alsoReads := b.alsoReads()
+	b.originalAlsoReads = slices.Clone(alsoReads)
+
 	for i := range alsoReads {
 		alsoReads[i] = substitutePlaceholders(alsoReads[i], externalDefaultDB, transformationDefaultDB)
 	}

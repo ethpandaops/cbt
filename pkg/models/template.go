@@ -20,6 +20,7 @@ type TemplateEngine struct {
 	dag           *DependencyGraph
 	clickhouseCfg *clickhouse.Config
 	globalEnv     map[string]string
+	readable      map[string]Node // Every model by ID, disabled ones included, for also_reads
 }
 
 // NewTemplateEngine creates a new template engine for rendering models
@@ -29,6 +30,19 @@ func NewTemplateEngine(clickhouseCfg *clickhouse.Config, dag *DependencyGraph, g
 		dag:           dag,
 		clickhouseCfg: clickhouseCfg,
 		globalEnv:     globalEnv,
+	}
+}
+
+// setReadable sets the models that also_reads can name.
+func (t *TemplateEngine) setReadable(externals []External, transformations []Transformation) {
+	t.readable = make(map[string]Node, len(externals)+len(transformations))
+
+	for _, model := range externals {
+		t.readable[model.GetID()] = Node{NodeType: NodeTypeExternal, Model: model}
+	}
+
+	for _, model := range transformations {
+		t.readable[model.GetID()] = Node{NodeType: NodeTypeTransformation, Model: model}
 	}
 }
 
@@ -158,6 +172,18 @@ func (t *TemplateEngine) buildDependencyVariables(model Transformation) (map[str
 		}
 	}
 
+	if reader, ok := handler.(interface {
+		GetAlsoReads() []string
+		GetOriginalAlsoReads() []string
+	}); ok {
+		originals := reader.GetOriginalAlsoReads()
+		for i, id := range reader.GetAlsoReads() {
+			if err := t.processNode(t.readable[id], id, originals[i], addDepEntry); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	return deps, nil
 }
 
@@ -168,6 +194,11 @@ func (t *TemplateEngine) processSingleDependencyID(depID, originalDep string, ad
 		return fmt.Errorf("failed to get dependency: %w", err)
 	}
 
+	return t.processNode(dep, depID, originalDep, addDepEntry)
+}
+
+// processNode adds the entries of a model that is read
+func (t *TemplateEngine) processNode(dep Node, depID, originalDep string, addDepEntry func(string, string, map[string]any)) error {
 	switch dep.NodeType {
 	case NodeTypeTransformation:
 		return t.processTransformationDependency(dep, depID, originalDep, addDepEntry)
