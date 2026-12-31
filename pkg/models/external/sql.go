@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/ethpandaops/cbt/pkg/models/visibility"
 	"gopkg.in/yaml.v3"
 )
 
@@ -31,15 +32,25 @@ func NewSQL(content []byte) (*SQL, error) {
 		return nil, ErrInvalidFrontmatter
 	}
 
-	var config *SQL
-	// Parse YAML frontmatter (skip "---\n" prefix)
-	if err := yaml.Unmarshal(parts[0][4:], &config); err != nil {
+	frontmatter := parts[0][4:] // Skip "---\n"
+
+	var config SQL
+
+	decoder := yaml.NewDecoder(bytes.NewReader(frontmatter))
+	decoder.KnownFields(true)
+
+	if err := decoder.Decode(&config); err != nil {
 		return nil, fmt.Errorf("failed to parse frontmatter: %w", err)
+	}
+
+	var err error
+	if config.Visibility, err = visibility.Parse(frontmatter); err != nil {
+		return nil, err
 	}
 
 	config.Content = string(parts[1])
 
-	return config, nil
+	return &config, nil
 }
 
 // Validate checks if the external SQL model is valid

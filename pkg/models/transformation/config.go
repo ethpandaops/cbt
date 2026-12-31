@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/ethpandaops/cbt/pkg/models/modelid"
+	"github.com/ethpandaops/cbt/pkg/models/visibility"
 )
 
 // Type represents the transformation execution pattern
@@ -33,6 +34,8 @@ type Config struct {
 	Database string            `yaml:"database"` // Optional, can fall back to default
 	Table    string            `yaml:"table"`    // Required
 	Env      map[string]string `yaml:"env,omitempty"`
+
+	Visibility visibility.Visibility `yaml:"visibility,omitempty"` // Optional, public or private (default: public)
 }
 
 // Validate checks if the base configuration is valid

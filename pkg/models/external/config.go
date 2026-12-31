@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ethpandaops/cbt/pkg/models/modelid"
+	"github.com/ethpandaops/cbt/pkg/models/visibility"
 )
 
 var (
@@ -47,6 +48,8 @@ type Config struct {
 	Cache    *CacheConfig    `yaml:"cache"`
 	Lag      uint64          `yaml:"lag"`
 	Interval *IntervalConfig `yaml:"interval" json:"interval"`
+
+	Visibility visibility.Visibility `yaml:"visibility"` // Optional, public or private (default: public)
 }
 
 // Validate checks if the external configuration is valid

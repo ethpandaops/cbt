@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/ethpandaops/cbt/pkg/models/visibility"
 	"gopkg.in/yaml.v3"
 )
 
@@ -38,6 +39,11 @@ func NewSQL(content []byte) (*SQL, error) {
 	yamlContent := parts[0][4:] // Skip "---\n"
 	if err := yaml.Unmarshal(yamlContent, &baseConfig); err != nil {
 		return nil, fmt.Errorf("failed to parse base config: %w", err)
+	}
+
+	var err error
+	if baseConfig.Visibility, err = visibility.Parse(yamlContent); err != nil {
+		return nil, err
 	}
 
 	// Create the appropriate handler based on the type using the factory

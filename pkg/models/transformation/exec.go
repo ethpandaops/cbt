@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/ethpandaops/cbt/pkg/models/visibility"
 	"gopkg.in/yaml.v3"
 )
 
@@ -27,6 +28,11 @@ func NewExec(content []byte) (*Exec, error) {
 	var config *Exec
 	if err := yaml.Unmarshal(content, &config); err != nil {
 		return nil, fmt.Errorf("failed to parse yaml: %w", err)
+	}
+
+	var err error
+	if config.Visibility, err = visibility.Parse(content); err != nil {
+		return nil, err
 	}
 
 	// Create the appropriate handler based on the type using the factory
