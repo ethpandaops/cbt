@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/ethpandaops/cbt/pkg/models/transformation"
+	"github.com/ethpandaops/cbt/pkg/models/visibility"
 )
 
 var (
@@ -22,11 +23,12 @@ type Config struct {
 	Schedule     string                      `yaml:"schedule"` // Cron expression for scheduling
 	Dependencies []transformation.Dependency `yaml:"dependencies,omitempty"`
 	Tags         []string                    `yaml:"tags,omitempty"`
-	// Env and Exec are never read from this struct; they exist only so the strict
+	// Exec, Env and Visibility are never read from this struct; they exist only so the strict
 	// YAML decoder (KnownFields) accepts those keys. Consumption happens via
 	// transformation.Config and transformation.Exec.
-	Env  map[string]string `yaml:"env,omitempty"`
-	Exec string            `yaml:"exec,omitempty"`
+	Env        map[string]string     `yaml:"env,omitempty"`
+	Exec       string                `yaml:"exec,omitempty"`
+	Visibility visibility.Visibility `yaml:"visibility,omitempty"`
 
 	// OriginalDependencies stores the dependencies before placeholder substitution
 	OriginalDependencies []transformation.Dependency `yaml:"-"`

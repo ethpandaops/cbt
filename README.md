@@ -202,6 +202,18 @@ models:
       - "/shared/transformations"   # Shared transformations
 ```
 
+### Model Visibility
+
+An external or transformation model is public unless its own file says otherwise:
+
+```yaml
+visibility: private
+```
+
+The value is `public` or `private`. Models don't inherit it from their dependencies, and overrides can't change it. A model with any other value, a key without a value, or a misspelled key doesn't load.
+
+The key marks the model. It doesn't restrict access to the model's table in ClickHouse.
+
 ### Model Overrides
 
 CBT supports configuration overrides for transformation models, allowing you to customize model behavior for different environments without modifying the base model definitions. This is particularly useful when pulling models from a remote/shared repository and deploying to staging or production environments with different requirements.

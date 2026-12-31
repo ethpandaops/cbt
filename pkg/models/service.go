@@ -100,7 +100,7 @@ func (s *service) parseModels() error {
 		for _, file := range externalFiles {
 			externalModel, parseErr := NewExternal(file.Content, file.FilePath)
 			if parseErr != nil {
-				return parseErr
+				return fmt.Errorf("model %s: %w", file.FilePath, parseErr)
 			}
 
 			// Apply default cluster and database if not specified
@@ -139,7 +139,7 @@ func (s *service) parseModels() error {
 func (s *service) processTransformationFile(file *ModelFile) (Transformation, error) {
 	transformationModel, err := NewTransformation(file.Content, file.FilePath)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("model %s: %w", file.FilePath, err)
 	}
 
 	// Apply default database if not specified
