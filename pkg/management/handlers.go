@@ -27,10 +27,26 @@ type Handlers struct {
 	coordinator        coordinator.Service
 	log                logrus.FieldLogger
 	baseConfigProvider BaseConfigProvider
-	visibleDAG         func(fiber.Ctx) models.DAGReader
+	seesPrivate        func(fiber.Ctx) bool
 }
 
-// RequireVisibleModel answers 404 for a model the request may not see, the same as for one that doesn't exist.
+// visibleModels returns whether the request may know about a model ID. Someone who sees private models
+// may know about any, also one that is no longer loaded but still has an override.
+func (h *Handlers) visibleModels(c fiber.Ctx) func(id string) bool {
+	if h.seesPrivate(c) {
+		return func(string) bool { return true }
+	}
+
+	dag := models.PublicDAG(h.modelsService.GetDAG())
+
+	return func(id string) bool {
+		_, err := dag.GetNode(id)
+
+		return err == nil
+	}
+}
+
+// RequireVisibleModel answers 404 for a model the request may not know about, the same as for one that doesn't exist.
 func (h *Handlers) RequireVisibleModel(c fiber.Ctx) error {
 	id := c.Params("id")
 
@@ -38,7 +54,7 @@ func (h *Handlers) RequireVisibleModel(c fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusBadRequest, "invalid model ID")
 	}
 
-	if _, err := h.visibleDAG(c).GetNode(id); err != nil {
+	if !h.visibleModels(c)(id) {
 		return fiber.NewError(fiber.StatusNotFound, "model not found")
 	}
 
@@ -72,9 +88,7 @@ func NewHandlers(
 		modelsService: modelsService,
 		coordinator:   coord,
 		log:           log,
-		visibleDAG: func(fiber.Ctx) models.DAGReader {
-			return models.PublicDAG(modelsService.GetDAG())
-		},
+		seesPrivate:   func(fiber.Ctx) bool { return false },
 	}
 }
 
@@ -151,12 +165,8 @@ func (h *Handlers) DeletePeriod(c fiber.Ctx) error {
 		}
 	}
 
-	visible := h.visibleDAG(c)
-	cascadeResults = slices.DeleteFunc(cascadeResults, func(result cascadeResult) bool {
-		_, nodeErr := visible.GetNode(result.ModelID)
-
-		return nodeErr != nil
-	})
+	visible := h.visibleModels(c)
+	cascadeResults = slices.DeleteFunc(cascadeResults, func(result cascadeResult) bool { return !visible(result.ModelID) })
 
 	return c.JSON(fiber.Map{
 		"model_id":        id,
@@ -517,12 +527,8 @@ func (h *Handlers) ListConfigOverrides(c fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusInternalServerError, "failed to list config overrides")
 	}
 
-	visible := h.visibleDAG(c)
-	overrides = slices.DeleteFunc(overrides, func(override admin.ConfigOverride) bool {
-		_, nodeErr := visible.GetNode(override.ModelID)
-
-		return nodeErr != nil
-	})
+	visible := h.visibleModels(c)
+	overrides = slices.DeleteFunc(overrides, func(override admin.ConfigOverride) bool { return !visible(override.ModelID) })
 
 	return c.JSON(fiber.Map{
 		"overrides": overrides,

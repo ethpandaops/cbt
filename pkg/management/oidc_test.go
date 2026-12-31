@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 	"github.com/ethpandaops/cbt/internal/testutil"
 	"github.com/ethpandaops/cbt/internal/testutil/adminfake"
 	"github.com/ethpandaops/cbt/internal/testutil/coordinatorfake"
+	"github.com/ethpandaops/cbt/pkg/admin"
 	"github.com/ethpandaops/cbt/pkg/models"
 	"github.com/ethpandaops/cbt/pkg/models/transformation"
 	"github.com/ethpandaops/cbt/pkg/models/visibility"
@@ -130,8 +132,9 @@ func newAuthApp(t *testing.T, auth *AuthConfig, client *redis.Client) *fiber.App
 		},
 	}}
 
-	svc := NewService(&Config{Enabled: true, Auth: *auth}, &adminfake.FakeAdminService{},
-		&testutil.FakeModelsService{DAG: dag}, &coordinatorfake.FakeCoordinator{}, client, testLogger())
+	svc := NewService(&Config{Enabled: true, Auth: *auth}, &adminfake.FakeAdminService{
+		ConfigOverrides: []admin.ConfigOverride{{ModelID: "db.open"}, {ModelID: "db.secret"}, {ModelID: "db.removed"}},
+	}, &testutil.FakeModelsService{DAG: dag}, &coordinatorfake.FakeCoordinator{}, client, testLogger())
 
 	app := fiber.New()
 	svc.RegisterRoutes(app.Group("/api/v1"))
@@ -321,6 +324,49 @@ func TestSessionsOfADisabledMethodAreInvalid(t *testing.T) {
 
 	withPassword := newAuthApp(t, &AuthConfig{Password: "pw", OIDC: oidcAuth.OIDC}, client)
 	require.Equal(t, http.StatusUnauthorized, get(t, withPassword, "/api/v1/admin/models/db.open/config-override", session).status)
+}
+
+// An override can outlive its model, which may have been private.
+func TestOverridesOfRemovedModels(t *testing.T) {
+	_, client := testutil.NewMiniredisClient(t)
+	auth := &AuthConfig{Password: "pw", OIDC: oidcConfig(t, "https://issuer.example")}
+	app := newAuthApp(t, auth, client)
+
+	id, err := NewSessionStore(client, map[string]time.Duration{authModeOIDC: time.Hour}).
+		Create(t.Context(), &SessionData{Username: "ada", AuthMode: authModeOIDC})
+	require.NoError(t, err)
+
+	request := func(method, path string, authorize func(*http.Request)) (int, string) {
+		req := httptest.NewRequest(method, "/api/v1/admin"+path, http.NoBody)
+		authorize(req)
+
+		resp, err := app.Test(req)
+		require.NoError(t, err)
+
+		defer func() { _ = resp.Body.Close() }()
+
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+
+		return resp.StatusCode, string(body)
+	}
+
+	oidc := func(r *http.Request) { r.AddCookie(&http.Cookie{Name: sessionCookieName, Value: id}) }
+	_, list := request(http.MethodGet, "/config-overrides", oidc)
+	require.Contains(t, list, "db.secret")
+	require.Contains(t, list, "db.removed")
+
+	status, _ := request(http.MethodDelete, "/models/db.removed/config-override", oidc)
+	require.Equal(t, http.StatusOK, status)
+
+	password := func(r *http.Request) { r.Header.Set("Authorization", "Bearer pw") }
+	_, list = request(http.MethodGet, "/config-overrides", password)
+	require.Contains(t, list, "db.open")
+	require.NotContains(t, list, "db.secret")
+	require.NotContains(t, list, "db.removed")
+
+	status, _ = request(http.MethodDelete, "/models/db.removed/config-override", password)
+	require.Equal(t, http.StatusNotFound, status)
 }
 
 func TestOIDCConfigValidate(t *testing.T) {

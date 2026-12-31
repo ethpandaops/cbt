@@ -61,7 +61,7 @@ func NewService(
 		log:           l,
 	}
 
-	handlers.visibleDAG = s.VisibleDAG
+	handlers.seesPrivate = s.seesPrivate
 
 	sessionTTLs := make(map[string]time.Duration, 2)
 	if cfg.Auth.GitHubEnabled() {
@@ -97,13 +97,17 @@ func (s *svc) SetBaseConfigProvider(p BaseConfigProvider) {
 
 // VisibleDAG returns the dependency graph the request may see.
 func (s *svc) VisibleDAG(c fiber.Ctx) models.DAGReader {
-	dag := s.modelsService.GetDAG()
-
-	if session := s.session(c); session != nil && session.AuthMode == authModeOIDC {
-		return dag
+	if s.seesPrivate(c) {
+		return s.modelsService.GetDAG()
 	}
 
-	return models.PublicDAG(dag)
+	return models.PublicDAG(s.modelsService.GetDAG())
+}
+
+func (s *svc) seesPrivate(c fiber.Ctx) bool {
+	session := s.session(c)
+
+	return session != nil && session.AuthMode == authModeOIDC
 }
 
 // GetFrontendConfig returns the management configuration for the frontend.
