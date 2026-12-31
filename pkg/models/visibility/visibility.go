@@ -2,8 +2,10 @@
 package visibility
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 
 	"gopkg.in/yaml.v3"
 )
@@ -18,8 +20,12 @@ const (
 	Private Visibility = "private"
 )
 
-// ErrInvalid is returned for a visibility that is neither public nor private.
-var ErrInvalid = errors.New("visibility must be public or private")
+var (
+	// ErrInvalid is returned for a visibility that is neither public nor private.
+	ErrInvalid = errors.New("visibility must be public or private")
+	// ErrMultipleDocuments is returned for YAML with a second document, whose keys would be ignored.
+	ErrMultipleDocuments = errors.New("model has more than one YAML document")
+)
 
 // Parse returns the visibility in a model's YAML, or Public when the key is absent.
 // A key without a value is an error, which decoding into a string would miss.
@@ -28,8 +34,13 @@ func Parse(data []byte) (Visibility, error) {
 		Visibility yaml.Node `yaml:"visibility"`
 	}
 
-	if err := yaml.Unmarshal(data, &model); err != nil {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	if err := decoder.Decode(&model); err != nil {
 		return "", fmt.Errorf("failed to parse visibility: %w", err)
+	}
+
+	if err := decoder.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
+		return "", ErrMultipleDocuments
 	}
 
 	if model.Visibility.IsZero() {
