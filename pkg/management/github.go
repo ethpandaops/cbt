@@ -22,9 +22,8 @@ import (
 )
 
 const (
-	oauthStatePrefix  = "cbt:oauth_state:"
-	oauthStateTTL     = 10 * time.Minute
-	sessionCookieName = "cbt_session"
+	oauthStatePrefix = "cbt:oauth_state:"
+	oauthStateTTL    = 10 * time.Minute
 )
 
 // GitHub OAuth and API endpoints. These are package-level variables (rather than
@@ -237,7 +236,7 @@ func (h *GitHubHandler) HandleCallback(c fiber.Ctx) error {
 	// Create session.
 	sessionID, err := h.sessionStore.Create(c.Context(), &SessionData{
 		Username: username,
-		AuthMode: "github",
+		AuthMode: authModeGitHub,
 	})
 	if err != nil {
 		return redirectToFrontendAuthError(
@@ -245,18 +244,7 @@ func (h *GitHubHandler) HandleCallback(c fiber.Ctx) error {
 		)
 	}
 
-	// Set session cookie.
-	secure := strings.HasPrefix(h.config.CallbackURL, "https://")
-
-	c.Cookie(&fiber.Cookie{
-		Name:     sessionCookieName,
-		Value:    sessionID,
-		Path:     "/",
-		HTTPOnly: true,
-		Secure:   secure,
-		SameSite: fiber.CookieSameSiteLaxMode,
-		MaxAge:   int(h.config.SessionTTL.Seconds()),
-	})
+	setSessionCookie(c, sessionID, h.config.CallbackURL, h.config.SessionTTL)
 
 	return c.Redirect().To("/")
 }
@@ -272,26 +260,6 @@ func redirectToFrontendAuthError(
 	}
 
 	return c.Redirect().To("/?" + query.Encode())
-}
-
-// HandleLogout deletes the session and clears the cookie.
-func (h *GitHubHandler) HandleLogout(c fiber.Ctx) error {
-	sessionID := c.Cookies(sessionCookieName)
-	if sessionID != "" {
-		if err := h.sessionStore.Delete(c.Context(), sessionID); err != nil {
-			h.log.WithError(err).Warn("Failed to delete session from Redis")
-		}
-	}
-
-	c.Cookie(&fiber.Cookie{
-		Name:     sessionCookieName,
-		Value:    "",
-		Path:     "/",
-		HTTPOnly: true,
-		MaxAge:   -1,
-	})
-
-	return c.JSON(fiber.Map{"ok": true})
 }
 
 // getGitHubUsername fetches the authenticated user's login from the GitHub API.

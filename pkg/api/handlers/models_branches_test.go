@@ -254,7 +254,7 @@ func TestGetExternalModelOverrideError(t *testing.T) {
 
 func TestConfigOverrideStatusNilAdminService(t *testing.T) {
 	// When adminService is nil, the status helpers short-circuit to empty results.
-	server := &Server{modelsService: &testutil.FakeModelsService{DAG: &testutil.FakeDAGReader{}}}
+	server := &Server{}
 
 	statusMap, err := server.getConfigOverrideStatusMap(context.Background())
 	require.NoError(t, err)

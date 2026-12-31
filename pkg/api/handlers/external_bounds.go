@@ -9,7 +9,7 @@ import (
 
 // ListExternalBounds handles GET /api/v1/models/external/bounds
 func (s *Server) ListExternalBounds(c fiber.Ctx) error {
-	dag := s.modelsService.GetDAG()
+	dag := s.visibleDAG(c)
 	bounds := make([]generated.ExternalBounds, 0)
 
 	for _, node := range dag.GetExternalNodes() {
@@ -42,6 +42,10 @@ func (s *Server) ListExternalBounds(c fiber.Ctx) error {
 
 // GetExternalBounds handles GET /api/v1/models/external/{id}/bounds
 func (s *Server) GetExternalBounds(c fiber.Ctx, id string) error {
+	if _, err := s.visibleDAG(c).GetExternalNode(id); err != nil {
+		return ErrModelNotFound
+	}
+
 	boundsCache, err := s.adminService.GetExternalBounds(c.Context(), id)
 	if err != nil {
 		s.log.WithError(err).WithField("model_id", id).Error("Failed to get external bounds")

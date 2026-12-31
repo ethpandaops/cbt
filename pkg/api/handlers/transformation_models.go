@@ -10,7 +10,7 @@ import (
 
 // ListTransformations handles GET /api/v1/models/transformations
 func (s *Server) ListTransformations(c fiber.Ctx, params generated.ListTransformationsParams) error {
-	dag := s.modelsService.GetDAG()
+	dag := s.visibleDAG(c)
 	transformationModels := make([]generated.TransformationModel, 0)
 	overrideStatusByModelID, err := s.getConfigOverrideStatusMap(c.Context())
 	if err != nil {
@@ -65,7 +65,7 @@ func (s *Server) GetTransformation(c fiber.Ctx, id string) error {
 		return ErrInvalidModelID
 	}
 
-	dag := s.modelsService.GetDAG()
+	dag := s.visibleDAG(c)
 	transformationNode, err := dag.GetTransformationNode(id)
 	if err != nil {
 		return ErrModelNotFound

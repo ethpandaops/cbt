@@ -15,6 +15,7 @@ export function AdminMenu(): JSX.Element | null {
     clearOAuthError,
     loginWithPassword,
     loginWithGitHub,
+    loginWithOIDC,
     logout,
   } = useAuth();
   const { showError } = useNotification();
@@ -36,8 +37,16 @@ export function AdminMenu(): JSX.Element | null {
   }
 
   const isAuthenticated = session?.authenticated ?? false;
-  const hasPassword = authMethods.includes('password');
-  const hasGitHub = authMethods.includes('github');
+  const logins = [
+    {
+      method: 'password',
+      title: 'Admin login',
+      label: 'Login with password',
+      start: (): void => setShowPasswordDialog(true),
+    },
+    { method: 'github', title: 'Login with GitHub', label: 'Login with GitHub', start: loginWithGitHub },
+    { method: 'oidc', title: 'Login with SSO', label: 'Login with SSO', start: loginWithOIDC },
+  ].filter(login => authMethods.some(method => method === login.method));
   const noAuth = authMethods.length === 0;
   const lockedButtonClass = 'glass-icon-control text-muted';
 
@@ -82,75 +91,43 @@ export function AdminMenu(): JSX.Element | null {
 
   // Not authenticated — show lock icon with login options.
   if (!isAuthenticated) {
-    // Single auth method: direct action.
-    if (hasPassword && !hasGitHub) {
-      return (
-        <>
-          <button
-            type="button"
-            onClick={() => setShowPasswordDialog(true)}
-            className={lockedButtonClass}
-            title="Admin login"
-          >
-            <LockClosedIcon className="size-5" />
-          </button>
-          <PasswordLoginDialog
-            open={showPasswordDialog}
-            onClose={handlePasswordDialogClose}
-            onSubmit={handlePasswordSubmit}
-            error={passwordError}
-            isSubmitting={isSubmitting}
-          />
-        </>
-      );
-    }
-
-    if (hasGitHub && !hasPassword) {
-      return (
-        <button type="button" onClick={loginWithGitHub} className={lockedButtonClass} title="Login with GitHub">
-          <LockClosedIcon className="size-5" />
-        </button>
-      );
-    }
-
-    // Both auth methods — dropdown.
+    // One auth method is a direct action, more are a dropdown.
     return (
       <>
-        <Menu as="div" className="relative">
-          <MenuButton className={lockedButtonClass}>
+        {logins.length === 1 ? (
+          <button type="button" onClick={logins[0].start} className={lockedButtonClass} title={logins[0].title}>
             <LockClosedIcon className="size-5" />
-          </MenuButton>
-          <Transition
-            as={Fragment}
-            enter="transition ease-out duration-100"
-            enterFrom="transform opacity-0 scale-95"
-            enterTo="transform opacity-100 scale-100"
-            leave="transition ease-in duration-75"
-            leaveFrom="transform opacity-100 scale-100"
-            leaveTo="transform opacity-0 scale-95"
-          >
-            <MenuItems className="glass-surface-subtle absolute right-0 z-50 mt-2 w-48 origin-top-right py-1 focus:outline-hidden">
-              <MenuItem>
-                <button
-                  type="button"
-                  onClick={() => setShowPasswordDialog(true)}
-                  className="block w-full px-4 py-2 text-left text-sm text-foreground transition-colors data-[focus]:bg-secondary/55 data-[focus]:text-primary"
-                >
-                  Login with password
-                </button>
-              </MenuItem>
-              <MenuItem>
-                <button
-                  type="button"
-                  onClick={loginWithGitHub}
-                  className="block w-full px-4 py-2 text-left text-sm text-foreground transition-colors data-[focus]:bg-secondary/55 data-[focus]:text-primary"
-                >
-                  Login with GitHub
-                </button>
-              </MenuItem>
-            </MenuItems>
-          </Transition>
-        </Menu>
+          </button>
+        ) : (
+          <Menu as="div" className="relative">
+            <MenuButton className={lockedButtonClass} title="Login">
+              <LockClosedIcon className="size-5" />
+            </MenuButton>
+            <Transition
+              as={Fragment}
+              enter="transition ease-out duration-100"
+              enterFrom="transform opacity-0 scale-95"
+              enterTo="transform opacity-100 scale-100"
+              leave="transition ease-in duration-75"
+              leaveFrom="transform opacity-100 scale-100"
+              leaveTo="transform opacity-0 scale-95"
+            >
+              <MenuItems className="glass-surface-subtle absolute right-0 z-50 mt-2 w-48 origin-top-right py-1 focus:outline-hidden">
+                {logins.map(login => (
+                  <MenuItem key={login.method}>
+                    <button
+                      type="button"
+                      onClick={login.start}
+                      className="block w-full px-4 py-2 text-left text-sm text-foreground transition-colors data-[focus]:bg-secondary/55 data-[focus]:text-primary"
+                    >
+                      {login.label}
+                    </button>
+                  </MenuItem>
+                ))}
+              </MenuItems>
+            </Transition>
+          </Menu>
+        )}
         <PasswordLoginDialog
           open={showPasswordDialog}
           onClose={handlePasswordDialogClose}

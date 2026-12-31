@@ -212,7 +212,10 @@ visibility: private
 
 The value is `public` or `private`. Models don't inherit it from their dependencies, and overrides can't change it. A model with any other value, a key without a value, or a misspelled key doesn't load.
 
-The key marks the model. It doesn't restrict access to the model's table in ClickHouse.
+The API and frontend show a private model only to someone signed in with [OIDC](#sign-in-with-oidc). For anyone else it looks like a model that doesn't exist. Without OIDC, nobody sees it there.
+
+- A public model that depends on a private one doesn't list that dependency, but its SQL is shown as written.
+- The key covers CBT's API and frontend. Restrict the model's table in ClickHouse yourself, and anything else that shows model names or SQL, such as logs, metrics and tools that read CBT's Redis.
 
 ### Model Overrides
 
@@ -1382,6 +1385,13 @@ management:
     # Bearer token auth: Authorization: Bearer <password>
     password: "change-me"
 
+    # OpenID Connect, with any provider. See "Sign in with OIDC" below:
+    oidc:
+      issuer_url: "https://sso.example.com"
+      client_id: "cbt"
+      callback_url: "http://localhost:8080/api/v1/auth/oidc/callback"
+      allowed_groups: ["data-team"]
+
     # GitHub OAuth auth:
     github:
       client_id: "your-github-oauth-client-id"
@@ -1395,10 +1405,28 @@ management:
       session_ttl: 24h
 ```
 
-Two authentication modes are supported (and can be enabled together):
+Three authentication modes are supported (and can be enabled together):
 
+- **OIDC**: users in one of `allowed_groups` log in with any OpenID Connect provider. See [Sign in with OIDC](#sign-in-with-oidc).
 - **Bearer password**: clients send `Authorization: Bearer <password>` with each request.
 - **GitHub OAuth**: users log in via GitHub; access requires membership of the configured `org` or being listed in `allowed_users`. Login sessions are stored in Redis with the configured `session_ttl`.
+
+### Sign in with OIDC
+
+People in one of `allowed_groups` can sign in. They can use the management endpoints and see [private models](#model-visibility). GitHub and password sign-in don't show private models.
+
+| Key | Default | |
+| --- | --- | --- |
+| `issuer_url` | required | Exactly as the provider's metadata has it, including a trailing slash |
+| `client_id` | required | |
+| `client_secret` | none | Leave it out for a public client. Sign-in always uses PKCE |
+| `callback_url` | required | The full URL of `/api/v1/auth/oidc/callback`, registered with the provider |
+| `allowed_groups` | required | A person needs one of them |
+| `groups_claim` | `groups` | A claim with one string or a list, in the ID token or from the userinfo endpoint |
+| `scopes` | `openid`, `profile` | Add the one your provider needs for groups, often `groups` |
+| `session_ttl` | `24h` | CBT checks groups at sign-in, so someone who leaves a group keeps access until their session ends |
+
+CBT needs the provider only while someone signs in. Sessions are stored in Redis, so while Redis is down nobody sees private models.
 
 ## License
 

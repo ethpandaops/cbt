@@ -22,7 +22,7 @@ func TestGetIntervalTypes(t *testing.T) {
 		},
 	}
 	svc := &testutil.FakeModelsService{DAG: &testutil.FakeDAGReader{}}
-	server := NewServer(svc, &adminfake.FakeAdminService{}, cfg, log)
+	server := NewServer(publicDAG(svc), &adminfake.FakeAdminService{}, cfg, log)
 
 	app := fiber.New()
 	app.Get("/interval/types", func(c fiber.Ctx) error {

@@ -1,9 +1,9 @@
 const oauthErrorMessages: Record<string, string> = {
-  access_denied: 'GitHub login was cancelled or denied.',
-  invalid_request: 'GitHub login request was invalid. Please try again.',
-  invalid_grant: 'GitHub login session expired. Please try again.',
-  temporarily_unavailable: 'GitHub login is temporarily unavailable. Please try again.',
-  server_error: 'GitHub login failed due to a server error. Please try again.',
+  access_denied: 'Login was cancelled or denied.',
+  invalid_request: 'Login request was invalid. Please try again.',
+  invalid_grant: 'Login session expired. Please try again.',
+  temporarily_unavailable: 'Login is temporarily unavailable. Please try again.',
+  server_error: 'Login failed due to a server error. Please try again.',
 };
 
 export interface OAuthCallbackError {
@@ -26,7 +26,7 @@ export function parseOAuthCallbackError(search: string): OAuthCallbackError | nu
     return null;
   }
 
-  const fallbackMessage = oauthErrorMessages[code] ?? 'GitHub login failed. Please try again.';
+  const fallbackMessage = oauthErrorMessages[code] ?? 'Login failed. Please try again.';
   const rawDescription = normalizeDescription(params.get('error_description') ?? '');
 
   // Avoid duplicating generic denial copy; include description for other errors when present.

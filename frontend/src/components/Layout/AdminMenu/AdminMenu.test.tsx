@@ -24,6 +24,7 @@ function createAuthValue(overrides: Partial<AuthContextValue>): AuthContextValue
     clearOAuthError: () => {},
     loginWithPassword: async () => false,
     loginWithGitHub: () => {},
+    loginWithOIDC: () => {},
     logout: () => {},
     ...overrides,
   };
@@ -53,14 +54,14 @@ describe('AdminMenu', () => {
     mockedUseNotification.mockReturnValue(createNotificationValue({ showError }));
     mockedUseAuth.mockReturnValue(
       createAuthValue({
-        oauthError: 'GitHub login was cancelled or denied.',
+        oauthError: 'Login was cancelled or denied.',
         clearOAuthError,
       })
     );
 
     render(<AdminMenu />);
 
-    expect(showError).toHaveBeenCalledWith('GitHub login was cancelled or denied.');
+    expect(showError).toHaveBeenCalledWith('Login was cancelled or denied.');
     expect(clearOAuthError).toHaveBeenCalledTimes(1);
   });
 

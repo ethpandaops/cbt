@@ -7,7 +7,7 @@ import (
 
 // ListScheduledRuns handles GET /api/v1/models/transformations/runs
 func (s *Server) ListScheduledRuns(c fiber.Ctx, params generated.ListScheduledRunsParams) error {
-	dag := s.modelsService.GetDAG()
+	dag := s.visibleDAG(c)
 
 	// Collect all matching model IDs first
 	modelIDs := make([]string, 0)
@@ -54,7 +54,7 @@ func (s *Server) ListScheduledRuns(c fiber.Ctx, params generated.ListScheduledRu
 // GetScheduledRun handles GET /api/v1/models/transformations/{id}/runs
 func (s *Server) GetScheduledRun(c fiber.Ctx, id string) error {
 	// Verify it's a scheduled transformation
-	dag := s.modelsService.GetDAG()
+	dag := s.visibleDAG(c)
 	node, err := dag.GetTransformationNode(id)
 	if err != nil {
 		return ErrModelNotFound

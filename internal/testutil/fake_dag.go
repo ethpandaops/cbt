@@ -74,6 +74,10 @@ func (f *FakeDAGReader) GetNode(id string) (models.Node, error) {
 		return node, nil
 	}
 
+	if model, ok := f.TransformationByID[id]; ok {
+		return models.Node{NodeType: models.NodeTypeTransformation, Model: model}, nil
+	}
+
 	if f.NodeByID != nil {
 		return models.Node{}, f.notFoundErr()
 	}

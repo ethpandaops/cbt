@@ -6,12 +6,19 @@ import (
 
 	"github.com/ethpandaops/cbt/internal/testutil"
 	"github.com/ethpandaops/cbt/internal/testutil/adminfake"
+	"github.com/ethpandaops/cbt/pkg/models"
 	"github.com/ethpandaops/cbt/pkg/models/transformation"
+	"github.com/gofiber/fiber/v3"
 	"github.com/sirupsen/logrus"
 )
 
 // errInjected is a generic error used to exercise error branches in handlers.
 var errInjected = errors.New("injected failure")
+
+// publicDAG shows the public models of a models service to every request.
+func publicDAG(svc models.Service) func(fiber.Ctx) models.DAGReader {
+	return func(fiber.Ctx) models.DAGReader { return models.PublicDAG(svc.GetDAG()) }
+}
 
 // newTestServer builds a Server wired with the supplied fakes and a quiet logger.
 func newTestServer(dag *testutil.FakeDAGReader, admin *adminfake.FakeAdminService) *Server {
@@ -20,7 +27,7 @@ func newTestServer(dag *testutil.FakeDAGReader, admin *adminfake.FakeAdminServic
 
 	svc := &testutil.FakeModelsService{DAG: dag}
 
-	return NewServer(svc, admin, IntervalTypesConfig{}, log)
+	return NewServer(publicDAG(svc), admin, IntervalTypesConfig{}, log)
 }
 
 // incrementalTestHandler implements the capability interfaces the handlers assert

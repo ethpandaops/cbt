@@ -78,7 +78,7 @@ func TestSessionAuthMiddlewareMissingCookie(t *testing.T) {
 	t.Parallel()
 
 	_, client := testutil.NewMiniredisClient(t)
-	store := NewSessionStore(client, time.Hour)
+	store := NewSessionStore(client, githubTTL)
 
 	app := fiber.New()
 	app.Use(SessionAuthMiddleware(store))
@@ -96,7 +96,7 @@ func TestSessionAuthMiddlewareValidSession(t *testing.T) {
 	t.Parallel()
 
 	_, client := testutil.NewMiniredisClient(t)
-	store := NewSessionStore(client, time.Hour)
+	store := NewSessionStore(client, githubTTL)
 	id := newSessionCookieFor(t, store, "octocat")
 
 	app := fiber.New()
@@ -123,7 +123,7 @@ func TestSessionAuthMiddlewareExpiredSession(t *testing.T) {
 	t.Parallel()
 
 	_, client := testutil.NewMiniredisClient(t)
-	store := NewSessionStore(client, time.Hour)
+	store := NewSessionStore(client, githubTTL)
 
 	app := fiber.New()
 	app.Use(SessionAuthMiddleware(store))
@@ -142,7 +142,7 @@ func TestSessionAuthMiddlewareExpiredSession(t *testing.T) {
 func TestSessionAuthMiddlewareLookupError(t *testing.T) {
 	t.Parallel()
 
-	store := NewSessionStore(newBrokenRedisClient(), time.Hour)
+	store := NewSessionStore(newBrokenRedisClient(), githubTTL)
 
 	app := fiber.New()
 	app.Use(SessionAuthMiddleware(store))
@@ -206,7 +206,7 @@ func TestCombinedAuthMiddleware(t *testing.T) {
 			t.Parallel()
 
 			_, client := testutil.NewMiniredisClient(t)
-			store := NewSessionStore(client, time.Hour)
+			store := NewSessionStore(client, githubTTL)
 			validID := newSessionCookieFor(t, store, "octocat")
 
 			app := fiber.New()
@@ -239,7 +239,7 @@ func TestCombinedAuthMiddleware(t *testing.T) {
 func TestCombinedAuthMiddlewareStoreError(t *testing.T) {
 	t.Parallel()
 
-	store := NewSessionStore(newBrokenRedisClient(), time.Hour)
+	store := NewSessionStore(newBrokenRedisClient(), githubTTL)
 
 	app := fiber.New()
 	app.Use(CombinedAuthMiddleware("secret", store))

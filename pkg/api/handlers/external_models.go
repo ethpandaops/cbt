@@ -11,7 +11,7 @@ import (
 
 // ListExternalModels handles GET /api/v1/models/external
 func (s *Server) ListExternalModels(c fiber.Ctx, params generated.ListExternalModelsParams) error {
-	dag := s.modelsService.GetDAG()
+	dag := s.visibleDAG(c)
 	externalModels := make([]generated.ExternalModel, 0)
 	overrideStatusByModelID, err := s.getConfigOverrideStatusMap(c.Context())
 	if err != nil {
@@ -55,7 +55,7 @@ func (s *Server) GetExternalModel(c fiber.Ctx, id string) error {
 		return ErrInvalidModelID
 	}
 
-	dag := s.modelsService.GetDAG()
+	dag := s.visibleDAG(c)
 	externalNode, err := dag.GetExternalNode(id)
 	if err != nil {
 		return ErrModelNotFound

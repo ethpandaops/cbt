@@ -3,6 +3,7 @@ package management
 import (
 	"crypto/subtle"
 	"strings"
+	"time"
 
 	"github.com/ethpandaops/cbt/pkg/admin"
 	"github.com/ethpandaops/cbt/pkg/coordinator"
@@ -26,13 +27,18 @@ type Service interface {
 	GetFrontendConfig() FrontendConfig
 	// SetBaseConfigProvider sets the provider for original config snapshots.
 	SetBaseConfigProvider(p BaseConfigProvider)
+	// VisibleDAG returns the dependency graph the request may see: all of it
+	// for someone signed in with OIDC, and the public models for anyone else.
+	VisibleDAG(c fiber.Ctx) models.DAGReader
 }
 
 type svc struct {
 	config        *Config
+	modelsService models.Service
 	handlers      *Handlers
 	sessionStore  *SessionStore
 	githubHandler *GitHubHandler
+	oidcHandler   *OIDCHandler
 	log           logrus.FieldLogger
 }
 
@@ -49,19 +55,36 @@ func NewService(
 	handlers := NewHandlers(adminService, modelsService, coord, l)
 
 	s := &svc{
-		config:   cfg,
-		handlers: handlers,
-		log:      l,
+		config:        cfg,
+		modelsService: modelsService,
+		handlers:      handlers,
+		log:           l,
+	}
+
+	handlers.visibleDAG = s.VisibleDAG
+
+	sessionTTLs := make(map[string]time.Duration, 2)
+	if cfg.Auth.GitHubEnabled() {
+		sessionTTLs[authModeGitHub] = cfg.Auth.GitHub.SessionTTL
+	}
+
+	if cfg.Auth.OIDCEnabled() {
+		sessionTTLs[authModeOIDC] = cfg.Auth.OIDC.SessionTTL
+	}
+
+	if len(sessionTTLs) > 0 {
+		s.sessionStore = NewSessionStore(redisClient, sessionTTLs)
 	}
 
 	// Set up GitHub OAuth if configured.
 	if cfg.Auth.GitHubEnabled() {
-		s.sessionStore = NewSessionStore(
-			redisClient, cfg.Auth.GitHub.SessionTTL,
-		)
 		s.githubHandler = NewGitHubHandler(
 			cfg.Auth.GitHub, redisClient, s.sessionStore, l,
 		)
+	}
+
+	if cfg.Auth.OIDCEnabled() {
+		s.oidcHandler = NewOIDCHandler(cfg.Auth.OIDC, redisClient, s.sessionStore, l)
 	}
 
 	return s
@@ -70,6 +93,17 @@ func NewService(
 // SetBaseConfigProvider sets the provider for original config snapshots.
 func (s *svc) SetBaseConfigProvider(p BaseConfigProvider) {
 	s.handlers.SetBaseConfigProvider(p)
+}
+
+// VisibleDAG returns the dependency graph the request may see.
+func (s *svc) VisibleDAG(c fiber.Ctx) models.DAGReader {
+	dag := s.modelsService.GetDAG()
+
+	if session := s.session(c); session != nil && session.AuthMode == authModeOIDC {
+		return dag
+	}
+
+	return models.PublicDAG(dag)
 }
 
 // GetFrontendConfig returns the management configuration for the frontend.
@@ -85,7 +119,7 @@ func (s *svc) RegisterRoutes(router fiber.Router) {
 	// Auth status endpoint (always public).
 	router.Get("/auth/session", s.handleAuthSession)
 	// Public read for model override status/config (write operations remain under /admin).
-	router.Get("/models/:id/config-override", s.handlers.GetConfigOverride)
+	router.Get("/models/:id/config-override", s.handlers.RequireVisibleModel, s.handlers.GetConfigOverride)
 
 	// GitHub OAuth routes.
 	if s.config.Auth.GitHubEnabled() {
@@ -93,7 +127,15 @@ func (s *svc) RegisterRoutes(router fiber.Router) {
 		router.Get(
 			"/auth/github/callback", s.githubHandler.HandleCallback,
 		)
-		router.Post("/auth/logout", s.githubHandler.HandleLogout)
+	}
+
+	if s.config.Auth.OIDCEnabled() {
+		router.Get("/auth/oidc/login", s.oidcHandler.HandleLogin)
+		router.Get("/auth/oidc/callback", s.oidcHandler.HandleCallback)
+	}
+
+	if s.sessionStore != nil {
+		router.Post("/auth/logout", LogoutHandler(s.sessionStore, s.log))
 	}
 
 	// Admin routes with auth middleware (if any).
@@ -103,17 +145,19 @@ func (s *svc) RegisterRoutes(router fiber.Router) {
 		adminGroup.Use(mw)
 	}
 
-	adminGroup.Post("/models/:id/delete-period", s.handlers.DeletePeriod)
-	adminGroup.Post("/models/:id/consolidate", s.handlers.Consolidate)
-	adminGroup.Put("/models/:id/bounds", s.handlers.UpdateBounds)
-	adminGroup.Delete("/models/:id/bounds", s.handlers.DeleteBounds)
-	adminGroup.Post("/models/:id/refresh-bounds", s.handlers.TriggerRefreshBounds)
-	adminGroup.Post("/models/:id/run-now", s.handlers.TriggerScheduledRun)
+	modelGroup := adminGroup.Group("/models/:id", s.handlers.RequireVisibleModel)
+
+	modelGroup.Post("/delete-period", s.handlers.DeletePeriod)
+	modelGroup.Post("/consolidate", s.handlers.Consolidate)
+	modelGroup.Put("/bounds", s.handlers.UpdateBounds)
+	modelGroup.Delete("/bounds", s.handlers.DeleteBounds)
+	modelGroup.Post("/refresh-bounds", s.handlers.TriggerRefreshBounds)
+	modelGroup.Post("/run-now", s.handlers.TriggerScheduledRun)
 
 	// Config override routes
-	adminGroup.Get("/models/:id/config-override", s.handlers.GetConfigOverride)
-	adminGroup.Put("/models/:id/config-override", s.handlers.SetConfigOverride)
-	adminGroup.Delete("/models/:id/config-override", s.handlers.DeleteConfigOverride)
+	modelGroup.Get("/config-override", s.handlers.GetConfigOverride)
+	modelGroup.Put("/config-override", s.handlers.SetConfigOverride)
+	modelGroup.Delete("/config-override", s.handlers.DeleteConfigOverride)
 	adminGroup.Get("/config-overrides", s.handlers.ListConfigOverrides)
 	adminGroup.Delete("/config-overrides", s.handlers.ClearAllConfigOverrides)
 }
@@ -140,9 +184,9 @@ func (s *svc) handleAuthSession(c fiber.Ctx) error {
 		return c.JSON(response)
 	}
 
-	if username, ok := s.checkSessionAuth(c); ok {
+	if session := s.session(c); session != nil {
 		response["authenticated"] = true
-		response["username"] = username
+		response["username"] = session.Username
 
 		return c.JSON(response)
 	}
@@ -173,40 +217,38 @@ func (s *svc) checkPasswordAuth(c fiber.Ctx) bool {
 	) == 1
 }
 
-// checkSessionAuth validates a session cookie and returns the username if
-// valid.
-func (s *svc) checkSessionAuth(c fiber.Ctx) (string, bool) {
-	if !s.config.Auth.GitHubEnabled() || s.sessionStore == nil {
-		return "", false
-	}
-
+// session returns the request's session, or nil when it has no valid one or
+// the lookup fails.
+func (s *svc) session(c fiber.Ctx) *SessionData {
 	sessionID := c.Cookies(sessionCookieName)
-	if sessionID == "" {
-		return "", false
+	if s.sessionStore == nil || sessionID == "" {
+		return nil
 	}
 
 	data, err := s.sessionStore.Get(c.Context(), sessionID)
-	if err != nil || data == nil {
-		return "", false
+	if err != nil {
+		s.log.WithError(err).Warn("Failed to look up session")
+
+		return nil
 	}
 
-	return data.Username, true
+	return data
 }
 
 // buildAuthMiddleware returns the appropriate auth middleware based on config,
 // or nil if no auth is required.
 func (s *svc) buildAuthMiddleware() fiber.Handler {
 	passwordEnabled := s.config.Auth.PasswordEnabled()
-	githubEnabled := s.config.Auth.GitHubEnabled()
+	sessionsEnabled := s.sessionStore != nil
 
 	switch {
-	case passwordEnabled && githubEnabled:
+	case passwordEnabled && sessionsEnabled:
 		return CombinedAuthMiddleware(
 			s.config.Auth.Password, s.sessionStore,
 		)
 	case passwordEnabled:
 		return PasswordAuthMiddleware(s.config.Auth.Password)
-	case githubEnabled:
+	case sessionsEnabled:
 		return SessionAuthMiddleware(s.sessionStore)
 	default:
 		return nil

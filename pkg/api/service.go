@@ -79,10 +79,15 @@ func (s *service) Start(_ context.Context) error {
 	setupMiddleware(s.app)
 
 	// Create API handler implementation
-	server := handlers.NewServer(s.modelsService, s.adminService, s.intervalTypes, s.log)
+	visibleDAG := func(fiber.Ctx) models.DAGReader { return models.PublicDAG(s.modelsService.GetDAG()) }
+	if s.managementService != nil {
+		visibleDAG = s.managementService.VisibleDAG
+	}
+
+	server := handlers.NewServer(visibleDAG, s.adminService, s.intervalTypes, s.log)
 
 	// Create API v1 group
-	apiV1 := s.app.Group("/api/v1")
+	apiV1 := s.app.Group("/api/v1", noStore)
 
 	// Register OpenAPI-generated handlers
 	generated.RegisterHandlers(apiV1, server)

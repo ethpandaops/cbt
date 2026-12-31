@@ -5,6 +5,7 @@ import (
 	"github.com/ethpandaops/cbt/pkg/admin"
 	"github.com/ethpandaops/cbt/pkg/api/generated"
 	"github.com/ethpandaops/cbt/pkg/models"
+	"github.com/gofiber/fiber/v3"
 	"github.com/sirupsen/logrus"
 )
 
@@ -20,16 +21,17 @@ type IntervalTypesConfig map[string][]IntervalTypeTransformation
 
 // Server implements the generated.ServerInterface
 type Server struct {
-	modelsService models.Service
+	visibleDAG    func(fiber.Ctx) models.DAGReader
 	adminService  admin.Service
 	intervalTypes IntervalTypesConfig
 	log           logrus.FieldLogger
 }
 
-// NewServer creates a new API server instance
-func NewServer(modelsService models.Service, adminService admin.Service, intervalTypes IntervalTypesConfig, log logrus.FieldLogger) *Server {
+// NewServer creates a new API server instance. visibleDAG returns the models a request may see, and
+// is the only way the server reads models.
+func NewServer(visibleDAG func(fiber.Ctx) models.DAGReader, adminService admin.Service, intervalTypes IntervalTypesConfig, log logrus.FieldLogger) *Server {
 	return &Server{
-		modelsService: modelsService,
+		visibleDAG:    visibleDAG,
 		adminService:  adminService,
 		intervalTypes: intervalTypes,
 		log:           log.WithField("component", "api.handlers"),

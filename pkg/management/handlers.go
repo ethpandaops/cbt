@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/ethpandaops/cbt/pkg/admin"
@@ -26,6 +27,22 @@ type Handlers struct {
 	coordinator        coordinator.Service
 	log                logrus.FieldLogger
 	baseConfigProvider BaseConfigProvider
+	visibleDAG         func(fiber.Ctx) models.DAGReader
+}
+
+// RequireVisibleModel answers 404 for a model the request may not see, the same as for one that doesn't exist.
+func (h *Handlers) RequireVisibleModel(c fiber.Ctx) error {
+	id := c.Params("id")
+
+	if _, _, err := modelid.Parse(id); err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "invalid model ID")
+	}
+
+	if _, err := h.visibleDAG(c).GetNode(id); err != nil {
+		return fiber.NewError(fiber.StatusNotFound, "model not found")
+	}
+
+	return c.Next()
 }
 
 // deletePeriodRequest is the JSON body for DeletePeriod.
@@ -55,6 +72,9 @@ func NewHandlers(
 		modelsService: modelsService,
 		coordinator:   coord,
 		log:           log,
+		visibleDAG: func(fiber.Ctx) models.DAGReader {
+			return models.PublicDAG(modelsService.GetDAG())
+		},
 	}
 }
 
@@ -130,6 +150,13 @@ func (h *Handlers) DeletePeriod(c fiber.Ctx) error {
 			})
 		}
 	}
+
+	visible := h.visibleDAG(c)
+	cascadeResults = slices.DeleteFunc(cascadeResults, func(result cascadeResult) bool {
+		_, nodeErr := visible.GetNode(result.ModelID)
+
+		return nodeErr != nil
+	})
 
 	return c.JSON(fiber.Map{
 		"model_id":        id,
@@ -481,7 +508,7 @@ func (h *Handlers) DeleteConfigOverride(c fiber.Ctx) error {
 	})
 }
 
-// ListConfigOverrides returns all live overrides.
+// ListConfigOverrides returns the live overrides of the models the request may see.
 func (h *Handlers) ListConfigOverrides(c fiber.Ctx) error {
 	overrides, err := h.adminService.GetAllConfigOverrides(c.Context())
 	if err != nil {
@@ -489,6 +516,13 @@ func (h *Handlers) ListConfigOverrides(c fiber.Ctx) error {
 
 		return fiber.NewError(fiber.StatusInternalServerError, "failed to list config overrides")
 	}
+
+	visible := h.visibleDAG(c)
+	overrides = slices.DeleteFunc(overrides, func(override admin.ConfigOverride) bool {
+		_, nodeErr := visible.GetNode(override.ModelID)
+
+		return nodeErr != nil
+	})
 
 	return c.JSON(fiber.Map{
 		"overrides": overrides,

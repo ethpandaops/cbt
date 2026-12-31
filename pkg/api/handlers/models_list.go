@@ -18,7 +18,7 @@ type configOverrideStatus struct {
 
 // ListAllModels handles GET /api/v1/models
 func (s *Server) ListAllModels(c fiber.Ctx, params generated.ListAllModelsParams) error {
-	dag := s.modelsService.GetDAG()
+	dag := s.visibleDAG(c)
 	summaries := make([]generated.ModelSummary, 0)
 	overrideStatusByModelID, err := s.getConfigOverrideStatusMap(c.Context())
 	if err != nil {
