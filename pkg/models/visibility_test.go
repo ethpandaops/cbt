@@ -122,3 +122,14 @@ func TestVisibilityIsNotInherited(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, visibility.Public, reader.GetConfig().Visibility)
 }
+
+// Only the first document of a YAML model is read, so a mark in a second one would be lost.
+func TestVisibilityInASecondDocumentIsRejected(t *testing.T) {
+	model := "type: scheduled\ntable: a\nschedule: \"@every 1h\"\nexec: \"true\"\n"
+
+	_, err := NewTransformation([]byte("---\n"+model), "a.yml")
+	require.NoError(t, err)
+
+	_, err = NewTransformation([]byte(model+"---\nvisibility: private\n"), "a.yml")
+	require.ErrorIs(t, err, visibility.ErrMultipleDocuments)
+}
