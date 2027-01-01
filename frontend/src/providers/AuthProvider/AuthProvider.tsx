@@ -109,10 +109,14 @@ export function AuthProvider({ children }: AuthProviderProps): JSX.Element {
     window.location.href = '/api/v1/auth/github/login';
   }, []);
 
+  const loginWithOIDC = useCallback(() => {
+    window.location.href = '/api/v1/auth/oidc/login';
+  }, []);
+
   const logout = useCallback(async () => {
     localStorage.removeItem(PASSWORD_STORAGE_KEY);
 
-    if (authMethods.includes('github')) {
+    if (authMethods.includes('github') || authMethods.includes('oidc')) {
       try {
         await fetch('/api/v1/auth/logout', {
           method: 'POST',
@@ -121,6 +125,12 @@ export function AuthProvider({ children }: AuthProviderProps): JSX.Element {
       } catch {
         // Logout failure is non-critical.
       }
+    }
+
+    if (authMethods.includes('oidc')) {
+      // Drop the private models this page has loaded.
+      window.location.assign('/');
+      return;
     }
 
     setSession({ authenticated: false });
@@ -136,6 +146,7 @@ export function AuthProvider({ children }: AuthProviderProps): JSX.Element {
       clearOAuthError,
       loginWithPassword,
       loginWithGitHub,
+      loginWithOIDC,
       logout,
     }),
     [
@@ -147,6 +158,7 @@ export function AuthProvider({ children }: AuthProviderProps): JSX.Element {
       clearOAuthError,
       loginWithPassword,
       loginWithGitHub,
+      loginWithOIDC,
       logout,
     ]
   );

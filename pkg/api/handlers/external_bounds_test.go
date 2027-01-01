@@ -99,13 +99,17 @@ func TestListExternalBounds(t *testing.T) {
 }
 
 func TestGetExternalBounds(t *testing.T) {
+	dag := &testutil.FakeDAGReader{ExternalByID: map[string]models.External{
+		"ethereum.blocks": &testutil.FakeExternal{ID: "ethereum.blocks"},
+	}}
+
 	t.Run("returns bounds with minimal optional fields", func(t *testing.T) {
 		adminSvc := &adminfake.FakeAdminService{
 			GetExternalBoundsFn: func(_ context.Context, _ string) (*admin.BoundsCache, error) {
 				return &admin.BoundsCache{ModelID: "ethereum.blocks", Min: 0, Max: 50}, nil
 			},
 		}
-		server := newTestServer(&testutil.FakeDAGReader{}, adminSvc)
+		server := newTestServer(dag, adminSvc)
 
 		app := newErrorApp()
 		app.Get("/bounds/:id", func(c fiber.Ctx) error {
@@ -135,7 +139,7 @@ func TestGetExternalBounds(t *testing.T) {
 				return nil, errInjected
 			},
 		}
-		server := newTestServer(&testutil.FakeDAGReader{}, adminSvc)
+		server := newTestServer(dag, adminSvc)
 
 		app := newErrorApp()
 		app.Get("/bounds/:id", func(c fiber.Ctx) error {
@@ -153,7 +157,7 @@ func TestGetExternalBounds(t *testing.T) {
 				return nil, nil
 			},
 		}
-		server := newTestServer(&testutil.FakeDAGReader{}, adminSvc)
+		server := newTestServer(dag, adminSvc)
 
 		app := newErrorApp()
 		app.Get("/bounds/:id", func(c fiber.Ctx) error {

@@ -10,14 +10,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+var githubTTL = map[string]time.Duration{authModeGitHub: time.Hour} //nolint:gochecknoglobals // Shared fixture
+
 func TestNewSessionStore(t *testing.T) {
 	t.Parallel()
 
 	_, client := testutil.NewMiniredisClient(t)
 
-	store := NewSessionStore(client, time.Hour)
+	store := NewSessionStore(client, githubTTL)
 	require.NotNil(t, store)
-	require.Equal(t, time.Hour, store.ttl)
+	require.Equal(t, githubTTL, store.ttls)
 	require.Same(t, client, store.client)
 }
 
@@ -25,7 +27,7 @@ func TestSessionStoreCreateAndGet(t *testing.T) {
 	t.Parallel()
 
 	mr, client := testutil.NewMiniredisClient(t)
-	store := NewSessionStore(client, time.Hour)
+	store := NewSessionStore(client, githubTTL)
 
 	id, err := store.Create(context.Background(), &SessionData{
 		Username: "octocat",
@@ -49,7 +51,7 @@ func TestSessionStoreGetMissingReturnsNil(t *testing.T) {
 	t.Parallel()
 
 	_, client := testutil.NewMiniredisClient(t)
-	store := NewSessionStore(client, time.Hour)
+	store := NewSessionStore(client, githubTTL)
 
 	data, err := store.Get(context.Background(), "does-not-exist")
 	require.NoError(t, err)
@@ -60,7 +62,7 @@ func TestSessionStoreGetUnmarshalError(t *testing.T) {
 	t.Parallel()
 
 	mr, client := testutil.NewMiniredisClient(t)
-	store := NewSessionStore(client, time.Hour)
+	store := NewSessionStore(client, githubTTL)
 
 	// Store invalid JSON directly so Get hits the unmarshal error branch.
 	require.NoError(t, mr.Set(sessionKeyPrefix+"badjson", "{not-json"))
@@ -75,7 +77,7 @@ func TestSessionStoreGetClientError(t *testing.T) {
 	t.Parallel()
 
 	mr, client := testutil.NewMiniredisClient(t)
-	store := NewSessionStore(client, time.Hour)
+	store := NewSessionStore(client, githubTTL)
 
 	// Close the backing server to force a non-redis.Nil client error.
 	mr.Close()
@@ -91,11 +93,11 @@ func TestSessionStoreCreateClientError(t *testing.T) {
 	t.Parallel()
 
 	mr, client := testutil.NewMiniredisClient(t)
-	store := NewSessionStore(client, time.Hour)
+	store := NewSessionStore(client, githubTTL)
 
 	mr.Close()
 
-	id, err := store.Create(context.Background(), &SessionData{Username: "u"})
+	id, err := store.Create(context.Background(), &SessionData{Username: "u", AuthMode: authModeGitHub})
 	require.Error(t, err)
 	require.Empty(t, id)
 	require.Contains(t, err.Error(), "store session")
@@ -105,9 +107,9 @@ func TestSessionStoreDelete(t *testing.T) {
 	t.Parallel()
 
 	mr, client := testutil.NewMiniredisClient(t)
-	store := NewSessionStore(client, time.Hour)
+	store := NewSessionStore(client, githubTTL)
 
-	id, err := store.Create(context.Background(), &SessionData{Username: "octocat"})
+	id, err := store.Create(context.Background(), &SessionData{Username: "octocat", AuthMode: authModeGitHub})
 	require.NoError(t, err)
 	require.True(t, mr.Exists(sessionKeyPrefix+id))
 
@@ -119,7 +121,7 @@ func TestSessionStoreDeleteClientError(t *testing.T) {
 	t.Parallel()
 
 	mr, client := testutil.NewMiniredisClient(t)
-	store := NewSessionStore(client, time.Hour)
+	store := NewSessionStore(client, githubTTL)
 
 	mr.Close()
 
@@ -130,11 +132,11 @@ func TestSessionStoreDeleteClientError(t *testing.T) {
 
 func TestSessionStoreCreateSessionIDError(t *testing.T) {
 	_, client := testutil.NewMiniredisClient(t)
-	store := NewSessionStore(client, time.Hour)
+	store := NewSessionStore(client, githubTTL)
 
 	withRandRead(t, failingReader)
 
-	id, err := store.Create(context.Background(), &SessionData{Username: "u"})
+	id, err := store.Create(context.Background(), &SessionData{Username: "u", AuthMode: authModeGitHub})
 	require.Error(t, err)
 	require.Empty(t, id)
 	require.Contains(t, err.Error(), "generate session id")
@@ -142,11 +144,11 @@ func TestSessionStoreCreateSessionIDError(t *testing.T) {
 
 func TestSessionStoreCreateMarshalError(t *testing.T) {
 	_, client := testutil.NewMiniredisClient(t)
-	store := NewSessionStore(client, time.Hour)
+	store := NewSessionStore(client, githubTTL)
 
 	withJSONMarshal(t, failingMarshal)
 
-	id, err := store.Create(context.Background(), &SessionData{Username: "u"})
+	id, err := store.Create(context.Background(), &SessionData{Username: "u", AuthMode: authModeGitHub})
 	require.Error(t, err)
 	require.Empty(t, id)
 	require.Contains(t, err.Error(), "marshal session data")

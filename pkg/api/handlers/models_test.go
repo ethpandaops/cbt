@@ -189,7 +189,7 @@ func TestListAllModels(t *testing.T) {
 			mockDAG := tt.setupMocks()
 			mockService := &testutil.FakeModelsService{DAG: mockDAG}
 			mockAdmin := &adminfake.FakeAdminService{}
-			server := NewServer(mockService, mockAdmin, IntervalTypesConfig{}, log)
+			server := NewServer(publicDAG(mockService), mockAdmin, IntervalTypesConfig{}, log)
 
 			app := fiber.New()
 			app.Get("/models", func(c fiber.Ctx) error {
@@ -268,7 +268,7 @@ func TestListTransformationsIncludesOverrideStatus(t *testing.T) {
 			{ModelID: "analytics.daily_report", Enabled: &disabled},
 		},
 	}
-	server := NewServer(mockService, mockAdmin, IntervalTypesConfig{}, log)
+	server := NewServer(publicDAG(mockService), mockAdmin, IntervalTypesConfig{}, log)
 
 	app := fiber.New()
 	app.Get("/models/transformations", func(c fiber.Ctx) error {
@@ -342,7 +342,7 @@ func TestListExternalModelsIncludesOverrideStatus(t *testing.T) {
 			{ModelID: "ethereum.blocks"},
 		},
 	}
-	server := NewServer(mockService, mockAdmin, IntervalTypesConfig{}, log)
+	server := NewServer(publicDAG(mockService), mockAdmin, IntervalTypesConfig{}, log)
 
 	app := fiber.New()
 	app.Get("/models/external", func(c fiber.Ctx) error {
@@ -442,7 +442,7 @@ func TestGetTransformation(t *testing.T) {
 			mockDAG := tt.setupMocks()
 			mockService := &testutil.FakeModelsService{DAG: mockDAG}
 			mockAdmin := &adminfake.FakeAdminService{}
-			server := NewServer(mockService, mockAdmin, IntervalTypesConfig{}, log)
+			server := NewServer(publicDAG(mockService), mockAdmin, IntervalTypesConfig{}, log)
 
 			app := fiber.New(fiber.Config{
 				ErrorHandler: func(c fiber.Ctx, err error) error {
@@ -546,7 +546,7 @@ func TestGetExternalModel(t *testing.T) {
 			mockDAG := tt.setupMocks()
 			mockService := &testutil.FakeModelsService{DAG: mockDAG}
 			mockAdmin := &adminfake.FakeAdminService{}
-			server := NewServer(mockService, mockAdmin, IntervalTypesConfig{}, log)
+			server := NewServer(publicDAG(mockService), mockAdmin, IntervalTypesConfig{}, log)
 
 			app := fiber.New(fiber.Config{
 				ErrorHandler: func(c fiber.Ctx, err error) error {

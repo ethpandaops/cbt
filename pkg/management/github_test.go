@@ -137,7 +137,7 @@ func newTestGitHubHandler(
 ) *GitHubHandler {
 	t.Helper()
 
-	store := NewSessionStore(client, time.Hour)
+	store := NewSessionStore(client, githubTTL)
 	h := NewGitHubHandler(cfg, client, store, logrus.New())
 	h.httpClient = httpClient
 
@@ -189,7 +189,7 @@ func TestGenerateSessionIDError(t *testing.T) {
 
 func TestNewGitHubHandlerScopes(t *testing.T) {
 	_, client := testutil.NewMiniredisClient(t)
-	store := NewSessionStore(client, time.Hour)
+	store := NewSessionStore(client, githubTTL)
 
 	withOrg := NewGitHubHandler(defaultGitHubConfig(), client, store, logrus.New())
 	require.Contains(t, withOrg.oauth2Config.Scopes, "read:org")
@@ -310,12 +310,12 @@ func TestHandleLogout(t *testing.T) {
 		mr, client := testutil.NewMiniredisClient(t)
 		h := newTestGitHubHandler(t, defaultGitHubConfig(), client, http.DefaultClient)
 
-		id, err := h.sessionStore.Create(context.Background(), &SessionData{Username: "octocat"})
+		id, err := h.sessionStore.Create(context.Background(), &SessionData{Username: "octocat", AuthMode: authModeGitHub})
 		require.NoError(t, err)
 		require.True(t, mr.Exists(sessionKeyPrefix+id))
 
 		app := fiber.New()
-		app.Post("/logout", h.HandleLogout)
+		app.Post("/logout", LogoutHandler(h.sessionStore, h.log))
 
 		req := httptest.NewRequest(http.MethodPost, "/logout", http.NoBody)
 		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: id})
@@ -333,7 +333,7 @@ func TestHandleLogout(t *testing.T) {
 		h := newTestGitHubHandler(t, defaultGitHubConfig(), client, http.DefaultClient)
 
 		app := fiber.New()
-		app.Post("/logout", h.HandleLogout)
+		app.Post("/logout", LogoutHandler(h.sessionStore, h.log))
 
 		req := httptest.NewRequest(http.MethodPost, "/logout", http.NoBody)
 		resp, err := app.Test(req)
@@ -347,7 +347,7 @@ func TestHandleLogout(t *testing.T) {
 		h := newTestGitHubHandler(t, defaultGitHubConfig(), newBrokenRedisClient(), http.DefaultClient)
 
 		app := fiber.New()
-		app.Post("/logout", h.HandleLogout)
+		app.Post("/logout", LogoutHandler(h.sessionStore, h.log))
 
 		req := httptest.NewRequest(http.MethodPost, "/logout", http.NoBody)
 		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "some-id"})
@@ -502,7 +502,7 @@ func TestHandleCallbackSessionCreateError(t *testing.T) {
 	mr, client := testutil.NewMiniredisClient(t)
 	require.NoError(t, mr.Set(oauthStatePrefix+"good", `{"verifier":"v"}`))
 
-	store := NewSessionStore(newBrokenRedisClient(), time.Hour)
+	store := NewSessionStore(newBrokenRedisClient(), githubTTL)
 	h := NewGitHubHandler(defaultGitHubConfig(), client, store, logrus.New())
 	h.httpClient = srv.Client()
 

@@ -12,6 +12,7 @@ import (
 	"github.com/ethpandaops/cbt/internal/testutil/adminfake"
 	"github.com/ethpandaops/cbt/pkg/api/handlers"
 	"github.com/ethpandaops/cbt/pkg/management"
+	"github.com/ethpandaops/cbt/pkg/models"
 	"github.com/gofiber/fiber/v3"
 	"github.com/sirupsen/logrus"
 	logrustest "github.com/sirupsen/logrus/hooks/test"
@@ -35,6 +36,8 @@ func (f *fakeManagement) RegisterRoutes(router fiber.Router) {
 func (f *fakeManagement) GetFrontendConfig() management.FrontendConfig {
 	return management.FrontendConfig{}
 }
+
+func (f *fakeManagement) VisibleDAG(fiber.Ctx) models.DAGReader { return &testutil.FakeDAGReader{} }
 
 func (f *fakeManagement) SetBaseConfigProvider(_ management.BaseConfigProvider) {}
 

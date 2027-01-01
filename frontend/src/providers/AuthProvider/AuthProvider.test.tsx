@@ -52,7 +52,7 @@ describe('AuthProvider', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('oauth-error')).toHaveTextContent('GitHub login was cancelled or denied.');
+      expect(screen.getByTestId('oauth-error')).toHaveTextContent('Login was cancelled or denied.');
     });
 
     expect(window.location.search).toBe('?foo=bar');

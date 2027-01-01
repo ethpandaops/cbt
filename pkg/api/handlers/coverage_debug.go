@@ -19,7 +19,7 @@ import (
 // - Validation results using the same logic as the coordinator
 func (s *Server) DebugCoverageAtPosition(c fiber.Ctx, id string, position int) error {
 	// Verify it's an incremental transformation
-	dag := s.modelsService.GetDAG()
+	dag := s.visibleDAG(c)
 	node, err := dag.GetTransformationNode(id)
 	if err != nil {
 		return ErrModelNotFound

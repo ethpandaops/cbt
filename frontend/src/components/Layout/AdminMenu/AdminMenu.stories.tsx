@@ -13,6 +13,7 @@ function createAuthValue(overrides: Partial<AuthContextValue>): AuthContextValue
     clearOAuthError: () => {},
     loginWithPassword: async () => false,
     loginWithGitHub: () => {},
+    loginWithOIDC: () => {},
     logout: () => {},
     ...overrides,
   };
@@ -50,6 +51,32 @@ export const PasswordLocked: Story = {
     Story => (
       <NotificationProvider>
         <AuthContext.Provider value={createAuthValue({ authMethods: ['password'], session: { authenticated: false } })}>
+          <Story />
+        </AuthContext.Provider>
+      </NotificationProvider>
+    ),
+  ],
+};
+
+export const SSOLocked: Story = {
+  decorators: [
+    Story => (
+      <NotificationProvider>
+        <AuthContext.Provider value={createAuthValue({ authMethods: ['oidc'], session: { authenticated: false } })}>
+          <Story />
+        </AuthContext.Provider>
+      </NotificationProvider>
+    ),
+  ],
+};
+
+export const EveryMethodLocked: Story = {
+  decorators: [
+    Story => (
+      <NotificationProvider>
+        <AuthContext.Provider
+          value={createAuthValue({ authMethods: ['password', 'github', 'oidc'], session: { authenticated: false } })}
+        >
           <Story />
         </AuthContext.Provider>
       </NotificationProvider>

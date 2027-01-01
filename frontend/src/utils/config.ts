@@ -3,7 +3,7 @@ export interface InjectedConfig {
   title?: string;
   baseUrl?: string;
   managementEnabled?: boolean;
-  authMethods?: ('password' | 'github')[];
+  authMethods?: ('password' | 'github' | 'oidc')[];
 }
 
 declare global {

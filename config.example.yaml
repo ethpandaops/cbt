@@ -132,6 +132,19 @@ management:
   #   # Authorization: Bearer <password>
   #   password: "change-me"
   #
+  #   # OpenID Connect auth. Only people signed in this way see private models:
+  #   oidc:
+  #     issuer_url: "https://sso.example.com"
+  #     client_id: "cbt"
+  #     # Leave client_secret out for a public client
+  #     # client_secret: "your-oidc-client-secret"
+  #     callback_url: "http://localhost:8080/api/v1/auth/oidc/callback"
+  #     # People in one of these groups can sign in
+  #     allowed_groups: ["data-team"]
+  #     # groups_claim: groups
+  #     # scopes: ["openid", "profile"]
+  #     # session_ttl: 24h
+  #
   #   # GitHub OAuth auth:
   #   github:
   #     client_id: "your-github-oauth-client-id"

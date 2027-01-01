@@ -24,10 +24,10 @@ func TestNewServer(t *testing.T) {
 	}
 	mockAdmin := &adminfake.FakeAdminService{}
 
-	server := NewServer(mockService, mockAdmin, IntervalTypesConfig{}, log)
+	server := NewServer(publicDAG(mockService), mockAdmin, IntervalTypesConfig{}, log)
 
 	assert.NotNil(t, server)
-	assert.NotNil(t, server.modelsService)
+	assert.NotNil(t, server.visibleDAG)
 	assert.NotNil(t, server.adminService)
 	assert.NotNil(t, server.log)
 

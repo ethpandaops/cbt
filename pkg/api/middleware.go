@@ -45,3 +45,10 @@ func errorHandler(c fiber.Ctx, err error) error {
 		"code":  code,
 	})
 }
+
+// noStore keeps responses out of shared caches, because they depend on who is signed in.
+func noStore(c fiber.Ctx) error {
+	c.Set(fiber.HeaderCacheControl, "no-store")
+
+	return c.Next()
+}

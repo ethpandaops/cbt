@@ -1,4 +1,4 @@
-export type AuthMethod = 'password' | 'github';
+export type AuthMethod = 'password' | 'github' | 'oidc';
 
 export interface AuthSession {
   authenticated: boolean;
@@ -14,5 +14,6 @@ export interface AuthContextValue {
   clearOAuthError: () => void;
   loginWithPassword: (password: string) => Promise<boolean>;
   loginWithGitHub: () => void;
+  loginWithOIDC: () => void;
   logout: () => void;
 }

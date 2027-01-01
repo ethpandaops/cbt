@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/ethpandaops/cbt/pkg/admin"
@@ -26,6 +27,38 @@ type Handlers struct {
 	coordinator        coordinator.Service
 	log                logrus.FieldLogger
 	baseConfigProvider BaseConfigProvider
+	seesPrivate        func(fiber.Ctx) bool
+}
+
+// visibleModels returns whether the request may know about a model ID. Someone who sees private models
+// may know about any, also one that is no longer loaded but still has an override.
+func (h *Handlers) visibleModels(c fiber.Ctx) func(id string) bool {
+	if h.seesPrivate(c) {
+		return func(string) bool { return true }
+	}
+
+	dag := models.PublicDAG(h.modelsService.GetDAG())
+
+	return func(id string) bool {
+		_, err := dag.GetNode(id)
+
+		return err == nil
+	}
+}
+
+// RequireVisibleModel answers 404 for a model the request may not know about, the same as for one that doesn't exist.
+func (h *Handlers) RequireVisibleModel(c fiber.Ctx) error {
+	id := c.Params("id")
+
+	if _, _, err := modelid.Parse(id); err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "invalid model ID")
+	}
+
+	if !h.visibleModels(c)(id) {
+		return fiber.NewError(fiber.StatusNotFound, "model not found")
+	}
+
+	return c.Next()
 }
 
 // deletePeriodRequest is the JSON body for DeletePeriod.
@@ -55,6 +88,7 @@ func NewHandlers(
 		modelsService: modelsService,
 		coordinator:   coord,
 		log:           log,
+		seesPrivate:   func(fiber.Ctx) bool { return false },
 	}
 }
 
@@ -98,6 +132,8 @@ func (h *Handlers) DeletePeriod(c fiber.Ctx) error {
 
 	var cascadeResults []cascadeResult
 
+	visible := h.visibleModels(c)
+
 	if req.Cascade {
 		dag := h.modelsService.GetDAG()
 		dependents := dag.GetAllDependents(id)
@@ -124,10 +160,12 @@ func (h *Handlers) DeletePeriod(c fiber.Ctx) error {
 				continue
 			}
 
-			cascadeResults = append(cascadeResults, cascadeResult{
-				ModelID:     depID,
-				DeletedRows: depDeleted,
-			})
+			if visible(depID) {
+				cascadeResults = append(cascadeResults, cascadeResult{
+					ModelID:     depID,
+					DeletedRows: depDeleted,
+				})
+			}
 		}
 	}
 
@@ -481,7 +519,7 @@ func (h *Handlers) DeleteConfigOverride(c fiber.Ctx) error {
 	})
 }
 
-// ListConfigOverrides returns all live overrides.
+// ListConfigOverrides returns the live overrides of the models the request may see.
 func (h *Handlers) ListConfigOverrides(c fiber.Ctx) error {
 	overrides, err := h.adminService.GetAllConfigOverrides(c.Context())
 	if err != nil {
@@ -489,6 +527,9 @@ func (h *Handlers) ListConfigOverrides(c fiber.Ctx) error {
 
 		return fiber.NewError(fiber.StatusInternalServerError, "failed to list config overrides")
 	}
+
+	visible := h.visibleModels(c)
+	overrides = slices.DeleteFunc(overrides, func(override admin.ConfigOverride) bool { return !visible(override.ModelID) })
 
 	return c.JSON(fiber.Map{
 		"overrides": overrides,

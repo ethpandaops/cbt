@@ -14,6 +14,7 @@ function createAuthValue(overrides: Partial<AuthContextValue>): AuthContextValue
     clearOAuthError: () => {},
     loginWithPassword: async () => false,
     loginWithGitHub: () => {},
+    loginWithOIDC: () => {},
     logout: () => {},
     ...overrides,
   };
