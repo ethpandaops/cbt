@@ -132,6 +132,8 @@ func (h *Handlers) DeletePeriod(c fiber.Ctx) error {
 
 	var cascadeResults []cascadeResult
 
+	visible := h.visibleModels(c)
+
 	if req.Cascade {
 		dag := h.modelsService.GetDAG()
 		dependents := dag.GetAllDependents(id)
@@ -158,15 +160,14 @@ func (h *Handlers) DeletePeriod(c fiber.Ctx) error {
 				continue
 			}
 
-			cascadeResults = append(cascadeResults, cascadeResult{
-				ModelID:     depID,
-				DeletedRows: depDeleted,
-			})
+			if visible(depID) {
+				cascadeResults = append(cascadeResults, cascadeResult{
+					ModelID:     depID,
+					DeletedRows: depDeleted,
+				})
+			}
 		}
 	}
-
-	visible := h.visibleModels(c)
-	cascadeResults = slices.DeleteFunc(cascadeResults, func(result cascadeResult) bool { return !visible(result.ModelID) })
 
 	return c.JSON(fiber.Map{
 		"model_id":        id,

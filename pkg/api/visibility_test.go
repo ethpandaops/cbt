@@ -28,7 +28,8 @@ import (
 )
 
 // Every private model has "secret" in its name, and so does everything about it. The public model
-// db.reader reads one of them, and db.secret_reader reads a public one.
+// db.reader reads one of them, and db.secret_reader reads a public one. Only db.secret_watcher reads
+// db.watched.
 func visibilityModels(t *testing.T) models.Service {
 	t.Helper()
 
@@ -45,6 +46,8 @@ func visibilityModels(t *testing.T) models.Service {
 	write(externals, "secret_blocks", "visibility: private\n"+external)
 	write(transformations, "reader", incremental+"dependencies: [\"{{external}}.blocks\", \"{{external}}.secret_blocks\", [\"{{external}}.blocks\", \"{{transformation}}.secret_reader\"], [\"{{transformation}}.secret_reader\"]]\n---\nSELECT 1")
 	write(transformations, "secret_reader", "visibility: private\n"+incremental+"dependencies: [\"{{external}}.blocks\"]\ntags: [secret_tag]\n---\nSELECT 'secret_sql'")
+	write(transformations, "watched", incremental+"dependencies: [\"{{external}}.blocks\"]\n---\nSELECT 1")
+	write(transformations, "secret_watcher", "visibility: private\n"+incremental+"dependencies: [\"{{transformation}}.watched\"]\n---\nSELECT 1")
 	write(transformations, "report", scheduled+"---\nSELECT 1")
 	write(transformations, "secret_report", "visibility: private\n"+scheduled+"---\nSELECT 1")
 	write(transformations, "secret_disabled", "visibility: private\n"+scheduled+"---\nSELECT 1")
@@ -231,6 +234,10 @@ func TestPrivateModelsAreHidden(t *testing.T) {
 			if !v.seesSecret && !v.redisDown {
 				_, reader := request(http.MethodGet, "/api/v1/models/transformations/db.reader")
 				assert.Contains(t, reader, `"depends_on":["db.blocks",["db.blocks"]]`)
+
+				_, unread := request(http.MethodPost, "/api/v1/admin/models/db.reader/delete-period")
+				_, watched := request(http.MethodPost, "/api/v1/admin/models/db.watched/delete-period")
+				assert.Equal(t, strings.ReplaceAll(unread, "db.reader", "db.watched"), watched)
 			}
 
 			status, _ := request(http.MethodGet, "/api/v1/models/transformations/db.secret_reader")
